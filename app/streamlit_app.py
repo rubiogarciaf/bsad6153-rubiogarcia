@@ -325,17 +325,39 @@ def signed_in():  # Gate only the assistant; public data never requires this pas
 
 
 def assistant():  # Render the shared access boundary for Milestone 5 and Milestone 6.
-    if not signed_in():  # Put all future chatbot UI, model calls, and agent actions below this server-side check.
+    with st.sidebar:
+        authorized = signed_in()
+    if not authorized:  # Keep private history and model calls behind the server-side sign-in check.
         return  # Signed-out visitors receive no chat input or private conversation.
-    st.subheader("Assistant")  # This area is visible only after a successful sign-in.
-    st.caption("This prototype answers match-load freshness questions. Champion statistics tools are not implemented yet.")
-    for item in st.session_state.get("messages", []):
-        with st.chat_message(item["role"]):
-            st.markdown(item["content"])
-            if "trace" in item:
-                with st.expander("Trace"):
-                    st.json(item["trace"])
-    question = st.chat_input("Ask about match-data freshness", key="chat_question")
+    st.markdown("""
+        <style>
+        .st-key-assistant_panel {
+            max-width: 1100px; margin: 0 auto 2rem; padding: 1.5rem;
+            background: #ffffff; border: 1px solid #d4e0e9;
+            border-radius: 18px; box-shadow: 0 8px 24px rgba(23,50,77,.06);
+        }
+        .st-key-assistant_panel [data-testid="stChatInput"] {
+            border: 1px solid #b7d8d4; border-radius: 12px;
+        }
+        @media (max-width: 700px) {
+            .st-key-assistant_panel { padding: 1rem; }
+        }
+        </style>
+    """, unsafe_allow_html=True)
+    with st.container(key="assistant_panel"):
+        st.subheader("Assistant")
+        st.caption("Ask about champion picks, win rates, role leaders, tiers, matchups, short-game effects, or data freshness. Answers use the stored NA high-tier sample.")
+        with st.container(height=380, border=False, key="assistant_conversation"):
+            if not st.session_state.get("messages"):
+                with st.chat_message("assistant"):
+                    st.markdown("**What would you like to explore?**\n\nAsk a question about the data, such as \"Which champions are picked most often?\" or \"When was the data last loaded?\"")
+            for item in st.session_state.get("messages", []):
+                with st.chat_message(item["role"]):
+                    st.markdown(item["content"])
+                    if "trace" in item:
+                        with st.expander("Trace"):
+                            st.json(item["trace"])
+        question = st.chat_input("Ask about champions, matchups, or freshness", key="chat_question", max_chars=1000)
     if question:
         trace = {}
         try:
@@ -369,13 +391,13 @@ def main():  # Assemble navigation, freshness, cached data loading, views, and p
             result.clear()  # Invalidate cached query results so the active view reads them again on this rerun.
         st.caption("Results cached for up to 5 minutes. Collection scheduled daily at 09:17 UTC.")  # Explain the displayed data, freshness, chart behavior, attribution, or interpretation limit in secondary text.
         st.divider()  # Separate optional private access from the public dashboard controls.
-        assistant()  # Gate assistant features independently of database availability and public data views.
     st.markdown('<section class="hero" aria-label="Champion research with Lux splash artwork">'  # Open the accessible hero banner backed by official Lux artwork.
                 '<div><div class="eyebrow">LEAGUE OF LEGENDS · CHAMPION RESEARCH</div>'  # Identify the page as a League of Legends champion-research dashboard.
                 '<h1>Find your next champion.</h1>'  # Provide the page’s primary heading within the artwork banner.
                 '<p>Explore role leaders, compare matchups, and see the numbers behind your next pick.</p>'  # Explain what the dashboard helps players compare.
                 '</div></section><div class="art-credit">Lux splash art · Riot Games / Data Dragon</div>',  # Close the banner and credit Riot Games/Data Dragon for the splash art.
                 unsafe_allow_html=True)  # Render only our app-authored HTML; database champion names are escaped before inclusion.
+    assistant()  # Give the signed-in chat a central space before loading public dashboard data.
     try:  # Start a protected operation whose failure is handled by the corresponding except block.
         # Credential digest separates caches when the configured database changes.
         connection_key = sha256(database_url().encode()).hexdigest()  # Hash the reader URL so a connection change separates cached data without a raw secret argument.

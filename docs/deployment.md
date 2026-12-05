@@ -1,5 +1,24 @@
 # Publish League Lens on GitHub and Render
 
+## Chatbot tool release — December 4, 2026
+
+This release extends the existing freshness-only assistant with dataset
+coverage, all five dashboard decision queries, specific limitation wording,
+and execution-based Sources. The exact phrase `best picks this patch` uses
+a database-only summary of observed role leaders, labeled with the stored
+patch and snapshot and an unverified-live-patch warning.
+
+The signed-in chat is displayed in the main content area. Public views and
+the existing password gate remain available. No new provider, database,
+secret, write permission or infrastructure resource is introduced.
+
+An isolated checkout based on release commit `7372c7e` contains only the
+chatbot runtime, interface, rules and regression-test updates. All 28
+offline release tests passed before publication. Live read-only checks in
+the source project matched the original SQL for all five dashboard queries;
+the exact picks phrase also returned four role leaders. Deployment status
+and post-deploy browser verification are recorded separately after rollout.
+
 GitHub stores the source and Render runs the Python/Streamlit web service.
 The GitHub Student Developer Pack provides account benefits. This deployment
 uses Render's free web-service plan and the existing Supabase database.

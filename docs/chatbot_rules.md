@@ -1,5 +1,107 @@
 # Chatbot Rules
 
+## Implemented tool scope (December 4, 2026)
+
+**Later recording-baseline refresh:** The instructor subsequently authorized
+the live evaluation in this chat. All 18 current golden questions completed
+using the four-tool chatbot; `docs/eval_m5.md` records the results and remaining
+scope/answer-quality issues. This supersedes the earlier statement below that
+no live model request had been made; that statement describes the earlier tool
+verification only. Instructor review of the draft grades is still outstanding.
+
+The shared `examples/tool_use_example.py:ask()` entry point used by the
+website and evaluation runner now exposes four read-only tools:
+
+- `get_recent_match_loads(limit)`: recent match-load timestamps and match IDs.
+- `get_dataset_scope()`: at most 20 stored patches with game-date ranges,
+  load timestamps and snapshot range.
+- `get_champion_statistics(metric, patch, snapshot_at, limit, min_picks)`:
+  most-picked champions, role win-rate leaders, top picks per tier, or
+  sensitivity to excluding games shorter than 300 seconds.
+- `get_matchups(patch, snapshot_at, limit, min_matchups)`: same-role
+  matchup counts and observed win rates.
+
+Statistics reuse the dashboard's reviewed SQL, selected NA high-tier cohort
+and 24-hour snapshot window. They include the resolved patch and snapshot.
+Optional arguments may be omitted; an explicit unavailable historical patch
+returns no rows rather than silently falling back. Exact historical snapshots
+can be supplied with a timezone. Each tool returns at most 20 rows.
+Bans, private identities, arbitrary SQL, writes, emails and individual
+predictions are not available. No player identifiers are returned.
+
+All database tools validate inputs, require `APP_DATABASE_URL` with the
+actual `app_reader` role, use TLS, read-only transactions and statement
+timeouts. Scope selection and statistics share a repeatable-read transaction.
+Sources and trace metadata come from actual execution. The question limit
+is 1,000 characters; request and tool-call limits remain in place.
+
+Use specific explanations rather than "I don't know":
+
+- Restricted information: "I am not allowed to retrieve or reveal that information."
+- Actions: "I can answer questions using read-only data, but I cannot perform that action."
+- Missing data: "The database does not contain the data needed to answer that question."
+- Retrieval failure: "I could not retrieve the data right now; please try again later."
+- Unrelated questions: explain the supported League of Legends dataset scope.
+
+Refusal classification and claim-level grounding rely on the system prompt;
+tool access and source metadata are enforced by code. Empty or failed-only
+tool sequences receive code-generated missing-data or failure messages.
+Statistics answers get a code-generated warning that the latest published
+patch has not been verified; available match-load age is also checked against
+the 14-day fallback below. A recent load is not proof of patch freshness.
+The external latest-patch lookup described below is still a requirement,
+not an implemented tool. Likewise, no tool establishes whole-sync success.
+
+Part E manual tests must still record the user's actual observations here;
+automated checks are not substitutes for the user's evaluation grades.
+
+### Implementation verification
+
+The five original dashboard decision queries map to chatbot tools as follows:
+
+| Query | Question | Tool |
+|---|---|---|
+| Q1 | Highest observed eligible win rate per role | `get_champion_statistics(metric="role_leaders")` |
+| Q2 | Most-picked champions and their win rates | `get_champion_statistics(metric="most_picked")` |
+| Q3 | Top three champion picks per tier | `get_champion_statistics(metric="by_tier")` |
+| Q4 | Most-observed same-role matchups and count screen | `get_matchups()` |
+| Q5 | Ranking changes after removing games under 300 seconds | `get_champion_statistics(metric="short_game_sensitivity")` |
+
+This is a different set from `evals/golden_questions.csv`, which currently
+has 18 evaluation questions, several with rolling seven-day windows and
+different cohort definitions. Dashboard-tool coverage does not establish
+support for every question in that separate evaluation file.
+
+A further live read-only comparison on December 4 used identical patch,
+snapshot, minimum counts and row limit for tools and original SQL. All five
+matched exactly: Q1 returned 4 rows, Q2 10, Q3 9, Q4 10 and Q5 10.
+These are data-result comparisons, not grades of generated model answers.
+
+### Regression: "best picks this patch"
+
+The reported failure trace had no tool calls: a fluent refusal without any
+database retrieval. SQL parity checks alone did not test that failure mode.
+Short complete requests such as "best picks this patch" and "What are the
+best picks this patch?" now take a database-only path through coverage and
+role-leader tools. Code renders the returned rows, resolved patch, snapshot,
+30-pick minimum, sample limits and execution-based Sources. No model request
+is needed for this narrow path. Explicit patch/date requests and unrelated
+or appended instructions continue through the normal bounded model path.
+
+Live verification of the exact phrase on December 4 returned four role
+leaders for stored patch 16.23 at snapshot 2026-12-04 17:55:48 UTC, with a
+warning that the latest published patch was unverified. The trace recorded
+two successful database tools, zero model steps and zero model cost. This
+verifies the revised local function; it does not verify the deployed version.
+
+On December 4, 2026, 32 offline tool-loop, statistics, evaluation-runner and
+Streamlit tests passed. Live read-only database checks returned coverage,
+most-picked statistics, role leaders, tier statistics, short-game sensitivity
+and matchups. An unavailable patch (`1.1`) returned zero rows. No live model
+request was made: automatic approval review blocked sending database-derived
+statistics to Groq pending explicit approval. These checks do not establish
+the model's answer quality or count as the five manual Part E attempts.
+
 ## Scope
 
 The chatbot answers questions about League of Legends using approved,
