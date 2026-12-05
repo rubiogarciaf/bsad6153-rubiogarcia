@@ -24,6 +24,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from examples.tool_use_example import TOOLS, run_tool, token_prices
+from app.agent_context import prepare_messages, protocol_message, TokenAllowance, rate_headers
 
 MAX_STEPS, MAX_COST, MAX_SECONDS = 8, 1.0, 600
 MAX_OUTPUT = 2000
@@ -47,14 +48,18 @@ class EvidenceError(ValueError):
 class AgentCallError(RuntimeError):
     def __init__(self, code):
         allowed = {"rate_limit", "authentication", "request_rejected", "provider_unavailable",
-                   "connection", "timeout", "worker_failed"}
+                   "request_too_large", "connection", "timeout", "worker_failed"}
         self.code = code if isinstance(code, str) and code in allowed else "worker_failed"
         super().__init__(self.code)
 
 
 def safe_error_code(exc):
     """Classify failures without retaining provider bodies, prompts or credentials."""
+    if isinstance(exc, AgentCallError):
+        return exc.code
     status = getattr(exc, "status_code", None)
+    if status == 413:
+        return "request_too_large"
     if status == 429:
         return "rate_limit"
     if status in (401, 403):
@@ -189,13 +194,14 @@ def external_call(kind, payload, timeout):
     return output
 
 
-def run_agent(settings, *, progress=None, store=None, execute=None, clock=time.monotonic):
+def run_agent(settings, *, progress=None, store=None, execute=None, clock=time.monotonic, sleep=time.sleep):
     """All dispatch passes through the same step, budget and deadline gates."""
     if store is None and execute is None and os.getenv('GITHUB_ACTIONS') != 'true':
         raise RuntimeError('Agent execution is available only through GitHub Actions')
     store, execute = store or Store(), execute or external_call
     started = clock()
     deadline = started + MAX_SECONDS
+    allowance = TokenAllowance(clock, sleep)
     prices = token_prices()
     if prices is None:
         raise ValueError("Configure both model token prices before running the budgeted agent")
@@ -219,6 +225,7 @@ def run_agent(settings, *, progress=None, store=None, execute=None, clock=time.m
         "do not invent patch notes, numeric adjustments, sources or causation. "
         "No qualifying candidates means report no candidates; inadequate coverage means insufficient evidence. "
         "Explain gaps, truncated excerpts, missing mode context and unfinished investigations. "
+        "Tool results may be excerpted for the request limit. Preserve truncation notices; never infer omitted evidence. "
         "You cannot accept, reject or execute a proposal."},
         {"role": "user", "content": goal}]
     schemas = TOOLS + [SAVE_TOOL]
@@ -236,7 +243,7 @@ def run_agent(settings, *, progress=None, store=None, execute=None, clock=time.m
         persist()
         return run
 
-    def call(kind, payload, reserve=0.0):
+    def call(kind, payload, reserve=0.0, estimated_input_tokens=None):
         nonlocal used
         if used >= MAX_STEPS:
             raise TimeoutError("Eight-step limit reached; investigations may be incomplete")
@@ -247,6 +254,8 @@ def run_agent(settings, *, progress=None, store=None, execute=None, clock=time.m
         used += 1
         entry = dict(step=used, kind=kind, arguments=payload if kind != "model" else {"model": os.getenv("GROQ_MODEL")},
                      state="started", reserved_usd=reserve)
+        if estimated_input_tokens is not None:
+            entry['estimated_input_tokens'] = estimated_input_tokens
         run["steps"].append(entry)
         run["cost_usd"] += reserve
         persist()  # Durable intent before dispatch, even if the process dies.
@@ -281,23 +290,35 @@ def run_agent(settings, *, progress=None, store=None, execute=None, clock=time.m
 
     try:
         while True:
+            if used >= MAX_STEPS:
+                return stop("Eight-step limit reached; investigations may be incomplete")
+            prepared, estimated = prepare_messages(messages, schemas)
             # UTF-8 bytes upper-bound text tokens for the configured Groq tokenizer;
             # 4096 extra tokens cover framing/schema overhead. Reject huge prompts.
-            input_bound = len(json.dumps([messages, schemas], ensure_ascii=True).encode("utf-8")) + 4096
+            input_bound = len(json.dumps([prepared, schemas], ensure_ascii=True).encode("utf-8")) + 4096
             if input_bound > 100000:
                 return stop("Prompt size limit reached")
             reserve = (input_bound * prices[0] + MAX_OUTPUT * prices[1]) / 1_000_000
-            result = call("model", {"messages": messages, "tools": schemas}, reserve)
+            if run['cost_usd'] + reserve > MAX_COST:
+                return stop("Cost limit: next call cannot fit the remaining budget")
+            def waiting(seconds):
+                run['steps'].append({'event': 'provider_wait', 'seconds': seconds, 'state': 'waiting'})
+                persist()
+            allowance.wait(estimated + MAX_OUTPUT, deadline, waiting)
+            if run['steps'] and run['steps'][-1].get('event') == 'provider_wait':
+                run['steps'][-1]['state'] = 'completed'
+            result = call("model", {"messages": prepared, "tools": schemas}, reserve, estimated)
             usage = result.get("usage")
             if not usage:
                 return stop("Missing usage; full call reservation retained", "failed")
+            allowance.update(usage['input'] + usage['output'], result.get('rate_limit'))
             actual = (usage["input"] * prices[0] + usage["output"] * prices[1]) / 1_000_000
             run["tokens_in"] += usage["input"]
             run["tokens_out"] += usage["output"]
             run["cost_usd"] += max(0, actual) - reserve
             if actual > reserve:
                 return stop("Provider usage exceeded configured cost bound; check model pricing", "failed")
-            message = result["message"]
+            message = protocol_message(result["message"])
             if result["finish_reason"] not in {"stop", "tool_calls"}:
                 return stop("Model response incomplete or declined", "failed")
             messages.append(message)
@@ -344,15 +365,24 @@ def worker(kind):
         return {"result": json.loads(text) if not failed else text, "rows": rows, "is_error": failed}
     if kind != "model":
         raise ValueError("Unknown worker")
-    import openai
-    with openai.OpenAI(api_key=os.environ["GROQ_API_KEY"], base_url="https://api.groq.com/openai/v1",
-                       max_retries=0, timeout=60) as client:
-        response = client.chat.completions.create(model=os.environ["GROQ_MODEL"],
-            max_completion_tokens=MAX_OUTPUT, parallel_tool_calls=False, tool_choice="auto", **payload)
-    return {"message": response.choices[0].message.model_dump(exclude_none=True),
-            "finish_reason": response.choices[0].finish_reason,
-            "usage": {"input": response.usage.prompt_tokens, "output": response.usage.completion_tokens}
-                     if response.usage else None}
+    import requests
+    try:
+        response = requests.post('https://api.groq.com/openai/v1/chat/completions',
+            headers={'Authorization': 'Bearer ' + os.environ['GROQ_API_KEY']},
+            json=dict(payload, model=os.environ['GROQ_MODEL'], max_completion_tokens=MAX_OUTPUT,
+                      parallel_tool_calls=False, tool_choice='auto'),
+            timeout=60, allow_redirects=False)
+    except requests.Timeout:
+        raise AgentCallError('timeout') from None
+    except requests.RequestException:
+        raise AgentCallError('connection') from None
+    if response.status_code != 200:
+        raise AgentCallError(safe_error_code(response))
+    body = response.json()
+    choice, usage = body['choices'][0], body.get('usage')
+    return {'message': protocol_message(choice['message']), 'finish_reason': choice['finish_reason'],
+            'usage': {'input': usage['prompt_tokens'], 'output': usage['completion_tokens']} if usage else None,
+            'rate_limit': rate_headers(response.headers)}
 
 
 if __name__ == "__main__":
