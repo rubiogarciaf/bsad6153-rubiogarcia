@@ -44,6 +44,32 @@ class EvidenceError(ValueError):
     pass
 
 
+class AgentCallError(RuntimeError):
+    def __init__(self, code):
+        allowed = {"rate_limit", "authentication", "request_rejected", "provider_unavailable",
+                   "connection", "timeout", "worker_failed"}
+        self.code = code if isinstance(code, str) and code in allowed else "worker_failed"
+        super().__init__(self.code)
+
+
+def safe_error_code(exc):
+    """Classify failures without retaining provider bodies, prompts or credentials."""
+    status = getattr(exc, "status_code", None)
+    if status == 429:
+        return "rate_limit"
+    if status in (401, 403):
+        return "authentication"
+    if isinstance(status, int) and status >= 500:
+        return "provider_unavailable"
+    if isinstance(status, int) and 400 <= status < 500:
+        return "request_rejected"
+    if type(exc).__name__ == "APITimeoutError":
+        return "timeout"
+    if type(exc).__name__ == "APIConnectionError":
+        return "connection"
+    return "worker_failed"
+
+
 @contextmanager
 def connection(role, deadline=None):
     """A separate verified login for each operation; never fall back to owner."""
@@ -156,8 +182,11 @@ def external_call(kind, payload, timeout):
         input=json.dumps(payload, ensure_ascii=True), capture_output=True, text=True,
         encoding="utf-8", timeout=timeout, cwd=ROOT)
     if result.returncode:
-        raise RuntimeError("External call failed; details withheld")
-    return json.loads(result.stdout)
+        raise AgentCallError("worker_failed")
+    output = json.loads(result.stdout)
+    if "worker_error" in output:
+        raise AgentCallError(output["worker_error"])
+    return output
 
 
 def run_agent(settings, *, progress=None, store=None, execute=None, clock=time.monotonic):
@@ -241,6 +270,9 @@ def run_agent(settings, *, progress=None, store=None, execute=None, clock=time.m
         except (TimeoutError, subprocess.TimeoutExpired):
             entry.update(state="timed_out", result={"error": "Time limit reached; outcome may be unknown"})
             raise TimeoutError("Time limit reached") from None
+        except AgentCallError as exc:
+            entry.update(state="failed", result={"error": "Call failed; analysis incomplete", "error_code": exc.code})
+            raise
         except Exception:
             entry.update(state="failed", result={"error": "Call failed; outcome may be unknown"})
             raise RuntimeError("Call failed; findings remain in the trace") from None
@@ -293,6 +325,9 @@ def run_agent(settings, *, progress=None, store=None, execute=None, clock=time.m
                                  "content": json.dumps(output, default=str)})
     except TimeoutError as exc:
         return stop(str(exc))
+    except AgentCallError as exc:
+        from app.agent_display import ERROR_MESSAGES
+        return stop(ERROR_MESSAGES[exc.code], "failed")
     except Exception:
         return stop("Agent failed; inspect the saved trace and retry manually", "failed")
 
@@ -323,5 +358,6 @@ def worker(kind):
 if __name__ == "__main__":
     try:
         print(json.dumps(worker(sys.argv[2]), default=str))
-    except Exception:
-        sys.exit(1)  # Never send SDK/connection errors to captured logs.
+    except Exception as exc:
+        # Only an allowlisted category crosses the process boundary, never SDK text.
+        print(json.dumps({"worker_error": safe_error_code(exc)}))

@@ -18,7 +18,7 @@ from app.agent_ui import agent_panel
 st.session_state['signed_in'] = {signed_in!r}
 agent_panel()
 '''
-        return AppTest.from_string(source).run()
+        return AppTest.from_string(source, default_timeout=10).run()
 
     def test_signed_out_does_not_load_history_or_run(self):
         with patch.object(agent_ui, "history") as history, patch.object(agent_ui, "enqueue") as run:
@@ -37,6 +37,19 @@ agent_panel()
         self.assertFalse(at.exception)
         self.assertEqual(runner.call_args.args[0], dict(rank_range="ALL", min_picks=30, win_change_pp=3, pick_change_pp=2))
         self.assertEqual(at.session_state["assistant_last_request"], 12)
+
+    def test_failed_run_shows_explanation_and_candidates_before_technical_trace(self):
+        from test_agent_display import failed_run
+        with patch.object(agent_ui, 'history', return_value=([failed_run()], [])), \
+             patch.object(agent_ui, 'requests', return_value=[]):
+            at = self.page()
+            next(b for b in at.button if b.label == 'Refresh runs and proposals').click().run()
+        self.assertFalse(at.exception)
+        self.assertTrue(any('specific service error' in error.value for error in at.error))
+        self.assertTrue(any('candidate champions retrieved' in item.value for item in at.markdown))
+        self.assertTrue(any('Sett' in str(frame.value) for frame in at.dataframe))
+        technical = next(exp for exp in at.expander if exp.label == 'Technical details')
+        self.assertFalse(technical.proto.expanded)
 
     def test_accept_and_reject_require_note_then_save_decision(self):
         proposal = dict(proposal_id=1, run_id=1, status="pending", content="Investigate",

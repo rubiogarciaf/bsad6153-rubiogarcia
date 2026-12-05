@@ -132,6 +132,29 @@ class LoopTests(unittest.TestCase):
             agent.external_call("tool", {}, 0.25)
         self.assertEqual(run.call_args.kwargs["timeout"], 0.25)
 
+    def test_provider_failure_records_safe_category_without_retry(self):
+        execute = MagicMock(side_effect=agent.AgentCallError('rate_limit'))
+        run = agent.run_agent({}, store=self.store, execute=execute)
+        execute.assert_called_once()
+        self.assertEqual(run['status'], 'failed')
+        self.assertEqual(run['steps'][0]['result']['error_code'], 'rate_limit')
+        self.assertIn('usage limit', run['steps'][-1]['reason'])
+        self.assertGreater(run['cost_usd'], 0)
+
+    def test_worker_error_payload_cannot_inject_arbitrary_provider_text(self):
+        with patch.object(agent.subprocess, 'run', return_value=MagicMock(
+                returncode=0, stdout='{"worker_error":"sensitive provider response"}')):
+            with self.assertRaises(agent.AgentCallError) as error:
+                agent.external_call('model', {}, 5)
+        self.assertEqual(error.exception.code, 'worker_failed')
+
+    def test_error_classification_discards_provider_body(self):
+        for status, code in [(429, 'rate_limit'), (401, 'authentication'),
+                             (400, 'request_rejected'), (503, 'provider_unavailable')]:
+            error = RuntimeError('private provider body')
+            error.status_code = status
+            self.assertEqual(agent.safe_error_code(error), code)
+
 
 class EvidenceTests(unittest.TestCase):
     def test_proposal_document_ids_are_validated_against_database(self):

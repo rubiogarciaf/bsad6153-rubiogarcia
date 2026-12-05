@@ -2,6 +2,7 @@
 import streamlit as st
 from app.agent import history, review
 from app.agent_queue import enqueue, requests
+from app.agent_display import readable_run, public_trace, candidate_table, period_label
 
 
 def agent_panel():
@@ -56,10 +57,12 @@ def live_history():
         try:
             queued = requests()
             for request in queued:
-                st.write(f"Request {request['request_id']}: {request['status']}" +
+                labels = {"queued": "Waiting for the worker to start", "running": "Analyzing champion data",
+                          "completed": "Review finished", "failed": "Review could not finish"}
+                st.write(f"Request {request['request_id']}: {labels.get(request['status'], request['status'])}" +
                          (f" · Run {request['run_id']}" if request['run_id'] else ''))
-                if request['failure_reason']:
-                    st.warning(request['failure_reason'])
+                if request['status'] == 'queued':
+                    st.caption("Your request is saved. Analysis has not started yet; GitHub's scheduled worker may be delayed.")
         except Exception:
             st.warning('Request progress is temporarily unavailable.')
         try:
@@ -68,19 +71,55 @@ def live_history():
             st.warning("Run history is temporarily unavailable.")
             return
         st.caption("Latest 10 runs and 30 proposals. Refresh to see decisions from other sessions.")
-        for run in runs:
-            with st.expander(f"Run {run['run_id']} · {run['status']} · ${run['cost_usd']}"):
-                st.progress(min(1.0,len([s for s in run['steps'] if 'step' in s])/8),
-                            text=f"{len([s for s in run['steps'] if 'step' in s])}/8 calls · {run['status']}")
-                st.write(run["goal"])
-                st.json(run["steps"])
+        for index, run in enumerate(runs):
+            labels = {"completed": "Review finished", "failed": "Analysis incomplete",
+                      "stopped": "Stopped at a safety limit", "running": "Analysis in progress"}
+            with st.expander(f"Run {run['run_id']} · {labels.get(run['status'], run['status'])}", expanded=index == 0):
+                result = readable_run(run)
+                if run['status'] == 'failed':
+                    st.error(result['summary'])
+                elif run['status'] == 'stopped':
+                    st.warning(result['summary'])
+                else:
+                    st.markdown(result['summary'])
+                count = len(result['timeline'])
+                st.caption(f"{count} of 8 allowed steps used · Accounted cost: ${float(run['cost_usd']):.6f}")
+                settings = result['settings']
+                if settings:
+                    st.caption(f"Rank: {settings.get('rank_range', 'Unknown')} · Minimum observations per champion per period: "
+                               f"{settings.get('min_picks', 'Unknown')} · Win rate threshold: {settings.get('win_change_pp', 'Unknown')} pp · "
+                               f"Pick share threshold: {settings.get('pick_change_pp', 'Unknown')} pp")
+                scope = result['scope']
+                if scope:
+                    st.markdown("**Evidence retrieved before the run ended**" if result['incomplete'] else "**Comparison evidence**")
+                    st.caption(f"Earlier period: {period_label(scope.get('previous_start'), scope.get('recent_start'))}. "
+                               f"Later period: {period_label(scope.get('recent_start'), scope.get('end_exclusive'))}. All dates use UTC.")
+                    coverage = scope.get('patch_coverage') or []
+                    st.write(f"Stored matches: {sum(r.get('previous_matches', 0) for r in coverage):,} in the earlier period; "
+                             f"{sum(r.get('recent_matches', 0) for r in coverage):,} in the later period. "
+                             "These totals describe stored coverage, before participant filters.")
+                    if result['candidates']:
+                        st.write(f"{len(result['candidates'])} candidate champions retrieved (at most 19 are shown). "
+                                 "These are signals to investigate, not recommended balance changes.")
+                        st.dataframe(candidate_table(result['candidates']), hide_index=True)
+                    else:
+                        st.info("No champions met the comparison rules in the available data. This does not prove the game is balanced.")
+                saved = sum(p['run_id'] == run['run_id'] for p in proposals)
+                st.write(f"Saved proposals for this run: {saved}.")
+                if result['incomplete']:
+                    st.caption("This is a partial result. Any saved proposals still need human review. The run will not retry automatically.")
+                with st.expander("Technical details"):
+                    st.dataframe(result['timeline'], hide_index=True)
+                    st.json(public_trace(run['steps']))
         if not proposals:
-            st.info("No saved proposals. See run traces for findings and incomplete investigations.")
+            st.info("No balance proposals have been saved. Review the findings and any failure explanation above.")
         for proposal in proposals:
             pid = proposal["proposal_id"]
             st.markdown(f"**Proposal {pid} · Run {proposal['run_id']} · {proposal['status']}**")
             st.markdown(proposal["content"])
-            st.json(proposal["evidence"])
+            with st.expander("Supporting record IDs"):
+                for table, ids in proposal["evidence"].get('record_ids', {}).items():
+                    st.write(f"{table.replace('_', ' ').title()}: " + ', '.join(map(str, ids)))
             if proposal["status"] != "pending":
                 st.write(f"Reviewed {proposal['reviewed_at']}: {proposal['reviewer_note']}")
                 continue

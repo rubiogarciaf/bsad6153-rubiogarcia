@@ -127,3 +127,16 @@ refreshes as described in `riot_sources.md`. The 57 relevant offline tests passe
 (the original 45 plus 11 source tests and one source-citation test). The final
 repeat refresh checked 12 endpoints: all 12 were unchanged, reusing stored
 snapshots. Source permission/evidence probes passed using both real logins.
+
+
+## Readable results and failure diagnostics
+
+Run history opens the newest result with a plain-language summary, scope,
+comparison dates, candidate table, saved proposal count and partial-result
+warning when incomplete. JSON is available only under Technical details;
+private model reasoning is omitted from that display. Old generic model
+failures are explicitly described as having an unrecorded specific cause.
+Future subprocess failures return an allowlisted category (rate limit,
+authentication, rejected request, unavailable provider, connection, timeout
+or unknown worker failure), without raw provider error text. No automatic
+retry is added and failed calls retain their conservative cost reservation.
