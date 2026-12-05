@@ -3,6 +3,19 @@ import streamlit as st
 from app.agent import history, review
 from app.agent_queue import enqueue, requests
 from app.agent_display import readable_run, public_trace, candidate_table, period_label
+from app.agent_dispatch import start_worker, WorkerStartError
+
+
+def start_saved_request(request_id):
+    try:
+        start_worker(request_id)
+    except WorkerStartError as exc:
+        st.error(str(exc))
+    except Exception:
+        st.error("Your request is saved, but startup could not be confirmed. Refresh progress before trying again.")
+    else:
+        st.session_state['assistant_worker_start_requested'] = request_id
+        st.success(f"Starting request {request_id}. GitHub is allocating a worker; progress will update below.")
 
 
 def agent_panel():
@@ -12,7 +25,7 @@ def agent_panel():
     with st.expander("Champion balance review agent"):
         st.caption("NA · ranked solo queue · stored Riot API sample · latest 7 complete UTC days versus preceding 7 days. "
                    "Up to 8 model/tool calls, $1, 10 minutes. Approval records your decision only.")
-        st.caption("Runs execute on GitHub Actions. Requests are checked every five minutes; GitHub may delay a scheduled start.")
+        st.caption("Run agent saves your request and asks GitHub to start it immediately. Worker allocation can take a short time.")
         st.info("The agent reads stored official Riot patch notes and champion/item snapshots. "
                 "Proposals require matching versions, dates and modes; stale or missing evidence calls for investigation.")
         if st.button("Check stored Riot sources", key="assistant_riot_status"):
@@ -37,8 +50,9 @@ def agent_panel():
                 request_id = enqueue(dict(rank_range=rank, min_picks=int(minimum),
                                           win_change_pp=int(win), pick_change_pp=int(pick)))
                 st.session_state['assistant_last_request'] = request_id
-                st.success(f'Request {request_id} queued for GitHub Actions.')
+                start_saved_request(request_id)
             except ValueError as exc:
+                st.session_state['assistant_agent_show_history'] = True
                 st.warning(str(exc))
             except Exception:
                 st.error('Could not queue the request. Please try again later.')
@@ -62,7 +76,12 @@ def live_history():
                 st.write(f"Request {request['request_id']}: {labels.get(request['status'], request['status'])}" +
                          (f" · Run {request['run_id']}" if request['run_id'] else ''))
                 if request['status'] == 'queued':
-                    st.caption("Your request is saved. Analysis has not started yet; GitHub's scheduled worker may be delayed.")
+                    if st.session_state.get('assistant_worker_start_requested') == request['request_id']:
+                        st.caption("Startup was requested. GitHub is allocating a worker; analysis has not begun yet.")
+                    else:
+                        st.caption("Your request is saved. You can start the worker below without submitting another request.")
+                    if st.button("Start saved request", key=f"assistant_start_saved_{request['request_id']}"):
+                        start_saved_request(request['request_id'])
         except Exception:
             st.warning('Request progress is temporarily unavailable.')
         try:

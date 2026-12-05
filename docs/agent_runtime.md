@@ -99,8 +99,11 @@ were applied through the manual GitHub setup job. Runtime checks actual login
 and effective identities and never falls back to the loader/owner URL.
 
 Use the **Champion balance agent** Actions workflow for tests and worker runs.
-On the deployed website, sign in and press **Run agent** to queue work. The
-workflow checks every five minutes, with possible GitHub scheduling delays.
+On the deployed website, sign in and press **Run agent** to save a request and
+immediately dispatch the worker. This requires the server-only GitHub connection
+described in `hosted_agent.md`. The worker targets the request ID and claims it
+only if still queued, so duplicate dispatches cannot restart ended requests or
+consume a different pending request. A scheduled check remains a fallback.
 Progress refreshes every ten seconds while the signed-in history area is open.
 Nothing needs to execute on the user's computer.
 

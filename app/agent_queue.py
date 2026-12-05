@@ -44,7 +44,9 @@ def requests():
         return conn.execute('select * from public.agent_requests order by request_id desc limit 10').fetchall()
 
 
-def claim():
+def claim(request_id=None):
+    if request_id is not None and (type(request_id) is not int or request_id <= 0):
+        raise ValueError('Invalid request ID')
     with connection('agent_writer') as conn:
         stale = conn.execute("""update public.agent_requests set status='failed', finished_at=now(),
             failure_reason='GitHub runner expired without retry'
@@ -54,10 +56,11 @@ def claim():
                 conn.execute("""update public.agent_runs set status='failed',finished_at=now(),
                     steps=steps || %s where run_id=%s and status='running'""",
                     (Jsonb([{'event':'run_end','reason':'GitHub runner expired; no automatic retry'}]),row['run_id']))
+        target = ' and request_id=%s' if request_id is not None else ''
         return conn.execute("""update public.agent_requests set status='running',claimed_at=now()
             where request_id=(select request_id from public.agent_requests where status='queued'
-                order by request_id for update skip locked limit 1)
-            returning request_id,settings""").fetchone()
+                """ + target + """ order by request_id for update skip locked limit 1)
+            returning request_id,settings""", (request_id,) if request_id is not None else ()).fetchone()
 
 
 def finish(request_id, status, reason=None):

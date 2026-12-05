@@ -17,3 +17,6 @@ services:
         sync: false
       - key: APP_PASSWORD
         sync: false
+      # Existing services: configure this secret in the Render Environment page.
+      - key: AGENT_GITHUB_TOKEN
+        sync: false

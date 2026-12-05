@@ -1,0 +1,100 @@
+name: Champion balance agent
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+    inputs:
+      start_now:
+        description: Start a saved request without repeating the push-time test suite
+        type: boolean
+        default: false
+      request_id:
+        description: Process only this queued request (blank checks the queue)
+        type: string
+        default: ''
+      setup:
+        description: Apply the additive request queue and grants
+        type: boolean
+        default: false
+      smoke:
+        description: Queue one real bounded model run using the app submission path
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths:
+      - 'app/**'
+      - 'examples/tool_use_example.py'
+      - 'tests/test_agent*.py'
+      - 'tests/test_chatbot_tools.py'
+      - 'tests/test_streamlit_app.py'
+      - 'tests/test_tool_use_example.py'
+      - '.github/workflows/agent.yml'
+      - 'scripts/*agent*.py'
+      - 'requirements*.txt'
+permissions:
+  contents: read
+concurrency:
+  group: champion-agent-worker
+  cancel-in-progress: false
+jobs:
+  test:
+    if: github.event_name != 'schedule' && inputs.start_now != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - run: python -m pip install -r requirements.txt
+      - name: Test agent, queue, tools and authenticated UI without secrets
+        run: |
+          python -m unittest discover -s tests -p 'test_agent*.py'
+          python -m unittest discover -s tests -p test_chatbot_tools.py
+          python -m unittest discover -s tests -p test_streamlit_app.py
+          python -m unittest discover -s tests -p test_tool_use_example.py
+  agent:
+    needs: test
+    if: always() && github.event_name != 'push' && (inputs.setup == true || vars.AGENT_ENABLED == 'true') && (needs.test.result == 'success' || needs.test.result == 'skipped')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: requirements-agent.txt
+      - run: python -m pip install -r requirements-agent.txt
+      - name: Set up request queue
+        if: inputs.setup == true
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: python scripts/setup_agent_queue.py
+      - name: Queue explicit smoke request
+        if: inputs.smoke == true
+        env:
+          APP_DATABASE_URL: ${{ secrets.APP_DATABASE_URL }}
+        run: python scripts/queue_agent_smoke.py
+      - name: Process one queued request
+        id: consume
+        env:
+          AGENT_REQUEST_ID: ${{ inputs.request_id }}
+          APP_DATABASE_URL: ${{ secrets.APP_DATABASE_URL }}
+          AGENT_DATABASE_URL: ${{ secrets.AGENT_DATABASE_URL }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GROQ_MODEL: ${{ secrets.GROQ_MODEL }}
+          GROQ_PRICE_INPUT_PER_MTOK: ${{ secrets.GROQ_PRICE_INPUT_PER_MTOK }}
+          GROQ_PRICE_OUTPUT_PER_MTOK: ${{ secrets.GROQ_PRICE_OUTPUT_PER_MTOK }}
+        run: python scripts/run_agent.py
+      - name: Finalize interrupted request without retry
+        if: always() && steps.consume.outcome != 'skipped'
+        env:
+          AGENT_DATABASE_URL: ${{ secrets.AGENT_DATABASE_URL }}
+        run: python scripts/run_agent.py --cleanup
