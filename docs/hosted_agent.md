@@ -1,5 +1,11 @@
 # Hosted agent and human review
 
+Configured and verified December 5, 2026. The repository secrets are configured,
+the additive queue migration is applied, and `AGENT_ENABLED=true`. The approved
+GitHub smoke run completed request 1 / run 5 in five calls at $0.00284993
+accounted model cost. Its 52 offline agent, queue, tool and UI tests also passed.
+Verification: [GitHub Actions run 47492442645](https://github.com/rubiogarciaf/bsad6153-rubiogarcia/actions/runs/47492442645).
+
 The signed-in web app submits to `agent_requests`; **GitHub Actions alone executes
 the agent**. No desktop scheduler or local model run is needed. The app never
 receives the agent writer credential or a GitHub dispatch/publishing token.
@@ -47,5 +53,7 @@ disabled. The daily source-refresh workflow remains independent.
 
 The UI is deployed from `release/league-lens-2026-11-24` on Render. Publish only
 the reviewed app/tool/query/config changes to that branch after the hosted tests
-pass; Render's existing auto-deploy handles the release. No manual deployment
-is needed after an auto-deploying branch update.
+pass. For this release Render advertised auto-deploy but created no deployment
+after the branch update; an explicit deploy was started after confirming no
+deployment was queued. Check actual deployment history rather than assuming
+the auto-deploy setting establishes a live release.

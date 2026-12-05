@@ -1,5 +1,10 @@
 # Champion review agent
 
+Execution now uses the GitHub-only request queue described in
+[the hosted-agent guide](hosted_agent.md). The web app submits requests and
+displays progress/review; it does not execute the agent. The GitHub CLI entry
+point refuses desktop execution.
+
 The existing sidebar sign-in now protects **Champion balance review agent**,
 its **Run agent** button, saved run traces, proposals and human reviews. Open
 the expander after signing in. Choose the rank range, minimum observations and
@@ -87,33 +92,17 @@ review still needs to assess relevance, causation and the proposal's claims.
 
 ## Configuration and verification
 
-Use the existing private `.env` or Render environment: `APP_DATABASE_URL`,
-`AGENT_DATABASE_URL`, `APP_PASSWORD`, `GROQ_API_KEY`, `GROQ_MODEL`,
-`GROQ_PRICE_INPUT_PER_MTOK`, `GROQ_PRICE_OUTPUT_PER_MTOK`. No schema migration is
-needed. The runtime verifies actual login/effective identities and never falls
-back to the loader/owner URL. The Blueprint lists the required variables;
-this change does not deploy the app or configure remote secrets.
+The six reader/writer/model/pricing settings are stored as encrypted GitHub
+repository secrets. The existing reader/password settings protect the Render
+app. The additive `agent_requests` table and narrow submission/status grants
+were applied through the manual GitHub setup job. Runtime checks actual login
+and effective identities and never falls back to the loader/owner URL.
 
-From the repository root:
-
-```powershell
-.venv/Scripts/python.exe -m unittest discover -s tests -p test_agent.py
-.venv/Scripts/python.exe -m unittest discover -s tests -p test_agent_ui.py
-.venv/Scripts/python.exe -m unittest discover -s tests -p test_chatbot_tools.py
-.venv/Scripts/python.exe -m unittest discover -s tests -p test_streamlit_app.py
-.venv/Scripts/python.exe scripts/check_agent_permissions.py
-.venv/Scripts/python.exe scripts/check_agent_runtime.py
-.venv/Scripts/python.exe scripts/check_riot_sources.py
-```
-
-The two database verifiers roll back test writes. The runtime verifier makes no
-model calls. To manually launch a real budgeted run (which persists its trace):
-
-```powershell
-.venv/Scripts/python.exe scripts/run_agent.py
-```
-
-Or start Streamlit as usual, sign in and press **Run agent**.
+Use the **Champion balance agent** Actions workflow for tests and worker runs.
+On the deployed website, sign in and press **Run agent** to queue work. The
+workflow checks every five minutes, with possible GitHub scheduling delays.
+Progress refreshes every ten seconds while the signed-in history area is open.
+Nothing needs to execute on the user's computer.
 
 ## Verification observed December 5, 2026
 
@@ -127,9 +116,11 @@ Or start Streamlit as usual, sign in and press **Run agent**.
 - The live runtime rehearsal accepted existing champion evidence, rejected a
   fabricated match ID, and successfully inserted a pending proposal through
   `Store.save_proposal`. The transaction rolled back; no probe rows persisted.
-- A paid end-to-end model run was blocked by automatic approval review because
-  it would send database-derived evidence to Groq and could persist proposals.
-  No real model run was performed. No deployment was performed.
+- Initial model tests were blocked pending explicit authorization. After the
+  user approved the exact secrets transfer and one bounded real test, GitHub
+  run 47492442645 passed setup and the model test: request 1 / run 5 completed
+  in five calls at $0.00284993 accounted model cost. All 52 hosted agent, queue,
+  tool and UI tests passed. The queue worker is enabled.
 
 Subsequent source integration added stored official Riot evidence and daily
 refreshes as described in `riot_sources.md`. The 57 relevant offline tests passed

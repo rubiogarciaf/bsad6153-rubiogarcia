@@ -51,8 +51,8 @@ This illustrates the evidence format; it is not a claim about stored records.
 
 | Role | Read access | Write access |
 | --- | --- | --- |
-| `agent_writer` | Five business tables, both agent tables, both Riot source tables, and `sync_runs` when present | INSERT/UPDATE on `agent_runs`; INSERT only on `agent_proposals(run_id, content, evidence)` |
-| `app_reader` | Five business tables, both agent tables and both Riot source tables | UPDATE only on `agent_proposals(status, reviewed_at, reviewer_note)` |
+| `agent_writer` | Business, agent, Riot source and request tables; `sync_runs` when present | INSERT/UPDATE on runs; INSERT only on proposal content/evidence; UPDATE only request status/link/timestamps/failure fields |
+| `app_reader` | Business, agent, Riot source and request tables | UPDATE only proposal review columns; INSERT only request UUID/settings |
 
 The agent cannot supply proposal status, IDs, creation/review timestamps, or a
 reviewer note during insertion. Defaults produce a pending proposal, and the
