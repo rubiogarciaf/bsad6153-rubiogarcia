@@ -27,8 +27,9 @@ class StatisticsTests(unittest.TestCase):
         sql, params = conn.execute.call_args_list[0].args
         self.assertIn("exists (", sql)
         self.assertEqual(params["rank"], "MASTER")
-        self.assertEqual((params["end"] - params["start"]).days, 28)
-        self.assertEqual((params["middle"] - params["start"]).days, 14)
+        self.assertEqual((params["end"] - params["start"]).days, 14)
+        self.assertEqual((params["middle"] - params["start"]).days, 7)
+        self.assertEqual((params["end"] - params["middle"]).days, 7)
         self.assertEqual(params["end"].hour, 0)
         self.assertIn("patch notes", rows[0]["caveat"])
         self.assertEqual(rows[1]["champion_id"], 1)

@@ -55,7 +55,7 @@ instructor password; it does not establish individual reviewer identities.
 
 ## Comparison scope and evidence
 
-The comparison option uses the latest 14 complete **UTC** days and preceding 14
+The comparison option uses the latest 7 complete **UTC** days and preceding 7
 days. A participant qualifies through a ladder snapshot in the 24 hours after
 the game, with the same rank filter in both periods. `EXISTS` avoids multiplying
 observations when multiple snapshots match. Counts are selected-player
