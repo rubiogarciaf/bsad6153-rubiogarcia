@@ -1,5 +1,6 @@
 """Offline safety regression tests: dispatch limits, durable trace and evidence."""
 from copy import deepcopy
+import io
 import json
 import os
 from pathlib import Path
@@ -150,10 +151,32 @@ class LoopTests(unittest.TestCase):
 
     def test_error_classification_discards_provider_body(self):
         for status, code in [(429, 'rate_limit'), (401, 'authentication'),
-                             (400, 'request_rejected'), (503, 'provider_unavailable')]:
+                             (400, 'request_rejected'), (413, 'request_too_large'), (503, 'provider_unavailable')]:
             error = RuntimeError('private provider body')
             error.status_code = status
             self.assertEqual(agent.safe_error_code(error), code)
+
+    def test_worker_records_safe_rate_headers_and_strips_response_reasoning(self):
+        response = MagicMock(status_code=200, headers={'x-ratelimit-remaining-tokens': '2500',
+                                                     'x-ratelimit-reset-tokens': '20s'})
+        response.json.return_value = {'choices': [{'message': {'role': 'assistant', 'content': 'Done',
+            'reasoning': 'private'}, 'finish_reason': 'stop'}], 'usage': {'prompt_tokens': 200, 'completion_tokens': 20}}
+        with patch.object(agent.sys, 'stdin', io.StringIO('{"messages":[],"tools":[]}')), \
+             patch('requests.post', return_value=response) as post:
+            result = agent.worker('model')
+        self.assertNotIn('reasoning', result['message'])
+        self.assertEqual(result['rate_limit']['remaining_tokens'], 2500)
+        self.assertFalse(post.call_args.kwargs['allow_redirects'])
+
+    def test_worker_never_reads_or_logs_rejected_response_body(self):
+        response = MagicMock(status_code=413)
+        with patch.object(agent.sys, 'stdin', io.StringIO('{"messages":[],"tools":[]}')), \
+             patch('requests.post', return_value=response) as post:
+            with self.assertRaises(agent.AgentCallError) as error:
+                agent.worker('model')
+        self.assertEqual(error.exception.code, 'request_too_large')
+        response.json.assert_not_called()
+        post.assert_called_once()
 
 
 class EvidenceTests(unittest.TestCase):

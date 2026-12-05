@@ -4,6 +4,7 @@ from datetime import date, timedelta
 
 
 ERROR_MESSAGES = {
+    "request_too_large": "The AI service rejected this request because it exceeded its size limit. The analysis is incomplete.",
     "rate_limit": "The AI service reached a usage limit. Try again later.",
     "authentication": "The AI service rejected the configured credentials. The app owner needs to check its configuration.",
     "request_rejected": "The AI service rejected the analysis request. The app owner needs to check model compatibility and request size.",
@@ -28,7 +29,9 @@ def readable_run(run):
         else:
             summary = "The analysis could not finish. " + (ending or "The exact cause was not recorded.")
     elif status == "running":
-        summary = "The agent is checking the data and investigating possible balance changes."
+        summary = ("Waiting briefly for the AI service's token allowance to replenish. Your analysis will continue automatically."
+                   if steps and steps[-1].get('event') == 'provider_wait' and steps[-1].get('state') == 'waiting'
+                   else "The agent is checking the data and investigating possible balance changes.")
     else:
         summary = ending or "The review ended without a written summary."
     scope, candidates = None, []

@@ -6,3 +6,4 @@ python-dotenv==1.2.4
 streamlit==1.66.0
 anthropic==1.15.0
 openai==3.35.1
+tiktoken==0.12.0

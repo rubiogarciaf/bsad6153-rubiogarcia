@@ -34,3 +34,18 @@ work. Resource limits, writer/reviewer permissions and no automatic analysis
 retry are unchanged. All 40 local agent/dispatch/queue/UI checks passed.
 The hosted connection still requires a repository-scoped Actions credential;
 no desktop OAuth token has been copied to Render or committed.
+
+
+## Oversized agent request repair — December 5, 2026
+
+The user explicitly approved one Run 13 replay and then one bounded hosted
+verification. The replay confirmed HTTP 413 / rate_limit_exceeded: 16,227
+requested tokens versus an 8,000-token limit. No raw provider body or secret
+was printed. Codex added deterministic evidence compaction, tokenizer-based
+preflight limits, safe allowance headers and deadline-bounded pacing. The full
+evidence remains in the audit trace; truncation and omitted rows are labeled
+for the model. No automatic analysis retry, privilege or budget increase was
+introduced. All 47 local agent checks passed. An offline reconstruction of
+the failed follow-up now estimates 4,456 input tokens plus 2,000 reserved
+completion tokens. Main and website publication and the approved real hosted
+verification are tracked separately from this offline result.

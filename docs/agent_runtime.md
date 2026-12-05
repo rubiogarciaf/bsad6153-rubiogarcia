@@ -143,3 +143,24 @@ Future subprocess failures return an allowlisted category (rate limit,
 authentication, rejected request, unavailable provider, connection, timeout
 or unknown worker failure), without raw provider error text. No automatic
 retry is added and failed calls retain their conservative cost reservation.
+
+
+## Provider request limits and pacing
+
+A user-approved replay of the failed Run 13 follow-up confirmed HTTP 413: the
+provider counted 16,227 tokens against an 8,000-token allowance. The agent now
+uses the GPT-OSS tokenizer to bound each model input to 5,000 estimated tokens
+(including a framing margin), leaving 2,000 completion tokens and extra headroom.
+Exact evidence excerpts are selected deterministically; candidate/document
+omissions and excerpt truncation are labeled. Full tool results stay in the
+audit trace and UI. Champions already under investigation remain prioritized.
+If the input still cannot fit, the agent stops before sending it.
+
+The worker reads only numeric token-allowance headers and waits for their reset
+when needed, within the original ten-minute deadline. Waits appear in history
+and are split into intervals no longer than five seconds. Missing headers use
+a conservative local allowance based on actual usage. HTTP calls have no
+automatic retries; the eight-call and $1 gates still apply. Response-only model
+reasoning is omitted from subsequent messages. Provider bodies stay private;
+HTTP 413 has a distinct readable error. The tokenizer is pinned and warmed in
+the GitHub environment before the investigation starts.
