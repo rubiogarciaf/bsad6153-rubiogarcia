@@ -1,0 +1,60 @@
+"""Real Streamlit form interactions with mocked database/provider boundaries."""
+from datetime import datetime, timezone
+from pathlib import Path
+import sys
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from streamlit.testing.v1 import AppTest
+from app import agent_ui
+
+
+class AgentUiTests(unittest.TestCase):
+    def page(self, signed_in=True):
+        source = f'''
+import streamlit as st
+from app.agent_ui import agent_panel
+st.session_state['signed_in'] = {signed_in!r}
+agent_panel()
+'''
+        return AppTest.from_string(source).run()
+
+    def test_signed_out_does_not_load_history_or_run(self):
+        with patch.object(agent_ui, "history") as history, patch.object(agent_ui, "enqueue") as run:
+            at = self.page(False)
+        self.assertFalse(at.exception)
+        self.assertEqual(len(at.button), 0)
+        history.assert_not_called()
+        run.assert_not_called()
+
+    def test_run_queues_selected_settings_without_executing_model(self):
+        with patch.object(agent_ui, "enqueue", return_value=12) as runner, \
+             patch.object(agent_ui, "requests", return_value=[]), \
+             patch.object(agent_ui, "history", return_value=([], [])):
+            at = self.page()
+            next(b for b in at.button if b.label == "Run agent").click().run()
+        self.assertFalse(at.exception)
+        self.assertEqual(runner.call_args.args[0], dict(rank_range="ALL", min_picks=30, win_change_pp=3, pick_change_pp=2))
+        self.assertEqual(at.session_state["assistant_last_request"], 12)
+
+    def test_accept_and_reject_require_note_then_save_decision(self):
+        proposal = dict(proposal_id=1, run_id=1, status="pending", content="Investigate",
+                        evidence={"record_ids": {"champions": [1]}}, reviewed_at=None, reviewer_note=None)
+        for label, decision in [("Accept", "accepted"), ("Reject", "rejected")]:
+            with self.subTest(label=label), patch.object(agent_ui, "history", return_value=([], [proposal])), \
+                 patch.object(agent_ui, "requests", return_value=[]), \
+                 patch.object(agent_ui, "review") as review:
+                at = self.page()
+                next(b for b in at.button if b.label == "Refresh runs and proposals").click().run()
+                next(b for b in at.button if b.label == label).click().run()
+                review.assert_not_called()
+                self.assertTrue(any("Enter a review note" in w.value for w in at.warning))
+                at.text_area(key="assistant_review_note_1").input("Needs a larger sample")
+                next(b for b in at.button if b.label == label).click().run()
+                self.assertFalse(at.exception)
+                review.assert_called_once_with(1, decision, "Needs a larger sample")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,138 @@
+# Champion review agent
+
+The existing sidebar sign-in now protects **Champion balance review agent**,
+its **Run agent** button, saved run traces, proposals and human reviews. Open
+the expander after signing in. Choose the rank range, minimum observations and
+percentage-point thresholds. Region (NA), source (stored Riot API sample) and
+mode (ranked solo queue, 420) are fixed to the database's collection scope.
+Select **Refresh runs and proposals** to load recent history without starting
+another run. Accept or Reject requires a note. Decisions do not execute proposals;
+the reader login can update only review columns, and only pending rows are updated.
+
+## Implementation plan recorded before coding
+
+Reuse the four Milestone 5 read tools; add a two-period option to the existing
+statistics tool; introduce a bounded loop and a single new model-facing write
+tool, `save_proposal(content, evidence)`; validate evidence in code through the
+agent writer; expose progress and human review behind the existing sign-in; test
+resource limits, fabricated evidence, permissions and the interface.
+
+## Runtime and limits
+
+`app/agent.py` reads `docs/agent_design.md` into the agent's instructions. The
+Python dispatcher enforces eight combined model/tool calls, $1 and 600 seconds.
+Every attempt is persisted as a `started` step before dispatch, then updated with
+arguments, results and outcome. Final findings/stop reasons are an additional
+audit event, not a model call. Failed calls, rejected proposals and unknown tool
+attempts consume steps. Automatic retries are disabled (zero is within the
+design's maximum of one). Nothing automatically restarts a completed run.
+
+Calls run sequentially. Model, read-tool and proposal-save operations use disposable
+subprocesses, killed at the remaining run deadline. A 2,000-token completion
+limit and conservative input bound (serialized UTF-8 bytes plus 4,096 framing
+tokens) reserve a maximum model cost before dispatch. Input above 100,000 bound
+tokens is refused. Both token prices must be finite, nonnegative and configured
+for `GROQ_MODEL`; there is no unpriced/unknown-cost mode for the agent. Current
+database tools have no metered provider charge. Any future paid tool must add a
+maximum-cost reservation before it can be exposed to this loop.
+
+Provider usage replaces a successful call's reservation. Missing usage, failures
+and timeouts retain the full reservation, so `cost_usd` is conservative accounted
+cost rather than necessarily an invoice total. A local timeout cannot cancel
+provider work already in progress; its full token allowance remains reserved.
+No further investigation starts after a limit. Database audit/finalization writes
+have their own bounded connection/statement timeouts and can finish after the
+investigation deadline. If the process is killed or audit storage becomes
+unavailable, its last persisted `started` step may remain on a `running` row;
+there is no background recovery service or automatic retry. Inspect that trace
+before manually starting another run. The sign-in is the existing shared owner/
+instructor password; it does not establish individual reviewer identities.
+
+## Comparison scope and evidence
+
+The comparison option uses the latest 14 complete **UTC** days and preceding 14
+days. A participant qualifies through a ladder snapshot in the 24 hours after
+the game, with the same rank filter in both periods. `EXISTS` avoids multiplying
+observations when multiple snapshots match. Counts are selected-player
+observations, not a census, and pick share is the share of these observations.
+Each candidate must meet the minimum in both periods and at least one change
+threshold. Up to 19 candidates are returned, sorted by absolute win-rate change;
+the agent may save at most three proposals. Results include IDs, sample sizes,
+rates, period boundaries, observed patch coverage and sample match IDs.
+Coverage counts describe all stored games, not the filtered participant cohort.
+The first/last stored game for a patch is not an official patch release boundary.
+
+The tools now read stored official Riot patch notes and Data Dragon snapshots
+through `get_balance_sources`; see [storage and daily checks](riot_sources.md).
+The agent must verify relevant versions, dates, modes and source freshness.
+Missing coverage must be reported as insufficient evidence. A zero-candidate
+result does not establish that the game's champions are balanced. Patch notes
+document changes but do not establish the cause of observed performance shifts.
+
+`save_proposal` accepts evidence in this shape:
+
+```json
+{"record_ids": {"champions": [1], "matches": ["NA1_1234567890"]}}
+```
+
+These are format examples, not claims that the IDs exist. At least one ID is
+required. Only public match, champion and `riot_documents` IDs are supported; unsupported tables,
+empty lists, malformed IDs and any missing record cause rejection. Each ID is
+looked up with bound parameters against fixed tables in the same repeatable-read
+transaction as insertion. Match IDs appearing in prose must also appear in the
+structured evidence. The loop logs rejected attempts. Inserted proposals always
+use database defaults for pending status and timestamps; model arguments cannot
+set review fields. ID existence establishes referential evidence only; human
+review still needs to assess relevance, causation and the proposal's claims.
+
+## Configuration and verification
+
+Use the existing private `.env` or Render environment: `APP_DATABASE_URL`,
+`AGENT_DATABASE_URL`, `APP_PASSWORD`, `GROQ_API_KEY`, `GROQ_MODEL`,
+`GROQ_PRICE_INPUT_PER_MTOK`, `GROQ_PRICE_OUTPUT_PER_MTOK`. No schema migration is
+needed. The runtime verifies actual login/effective identities and never falls
+back to the loader/owner URL. The Blueprint lists the required variables;
+this change does not deploy the app or configure remote secrets.
+
+From the repository root:
+
+```powershell
+.venv/Scripts/python.exe -m unittest discover -s tests -p test_agent.py
+.venv/Scripts/python.exe -m unittest discover -s tests -p test_agent_ui.py
+.venv/Scripts/python.exe -m unittest discover -s tests -p test_chatbot_tools.py
+.venv/Scripts/python.exe -m unittest discover -s tests -p test_streamlit_app.py
+.venv/Scripts/python.exe scripts/check_agent_permissions.py
+.venv/Scripts/python.exe scripts/check_agent_runtime.py
+.venv/Scripts/python.exe scripts/check_riot_sources.py
+```
+
+The two database verifiers roll back test writes. The runtime verifier makes no
+model calls. To manually launch a real budgeted run (which persists its trace):
+
+```powershell
+.venv/Scripts/python.exe scripts/run_agent.py
+```
+
+Or start Streamlit as usual, sign in and press **Run agent**.
+
+## Verification observed December 5, 2026
+
+- 45 relevant offline tests passed: agent (13), agent UI (3), existing sign-in/
+  dashboard boundary (14), statistics tools (7), existing chatbot loop (8).
+- Actual-login permission checks passed for both roles, including the four
+  expected PostgreSQL 42501 denials. All permission probes rolled back.
+- The live comparison returned zero candidates for November 7 through December
+  5, 2026 (exclusive, UTC) at the default thresholds. Configured prices were
+  present. This result is a coverage-limited observation, not a balance verdict.
+- The live runtime rehearsal accepted existing champion evidence, rejected a
+  fabricated match ID, and successfully inserted a pending proposal through
+  `Store.save_proposal`. The transaction rolled back; no probe rows persisted.
+- A paid end-to-end model run was blocked by automatic approval review because
+  it would send database-derived evidence to Groq and could persist proposals.
+  No real model run was performed. No deployment was performed.
+
+Subsequent source integration added stored official Riot evidence and daily
+refreshes as described in `riot_sources.md`. The 57 relevant offline tests passed
+(the original 45 plus 11 source tests and one source-citation test). The final
+repeat refresh checked 12 endpoints: all 12 were unchanged, reusing stored
+snapshots. Source permission/evidence probes passed using both real logins.

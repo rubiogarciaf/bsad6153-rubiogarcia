@@ -114,7 +114,11 @@ jobs:
         # unittest is Python's test runner; discover searches for test modules.
         # -s tests chooses the folder; -p chooses test_*.py; -v prints individual results.
         # These tests use sample/mocked data. Credentials are not supplied to this step.
-        run: python -m unittest discover -s tests -p 'test_*.py' -v
+        run: |
+          python -m unittest discover -s tests -p test_load.py -v
+          python -m unittest discover -s tests -p test_sync.py -v
+          python -m unittest discover -s tests -p test_riot.py -v
+          python -m unittest discover -s tests -p test_riot_sources.py -v
 
       # This is the step that contacts Riot and writes accepted records to Supabase.
       - name: Collect and load new matches
