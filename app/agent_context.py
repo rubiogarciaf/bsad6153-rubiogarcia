@@ -27,6 +27,25 @@ def protocol_message(message):
                      if key in {'role', 'content', 'tool_calls', 'tool_call_id', 'name'}})
 
 
+def saved_proposal_messages(messages):
+    for index in range(len(messages) - 1, 1, -1):
+        message = messages[index]
+        if message.get('role') != 'tool':
+            continue
+        try:
+            result = json.loads(message['content'])
+        except (ValueError, TypeError):
+            continue
+        if not isinstance(result, dict) or not result.get('proposal_id'):
+            continue
+        for start in range(index - 1, 1, -1):
+            if any(call.get('id') == message.get('tool_call_id') for call in messages[start].get('tool_calls', [])):
+                # The final summary needs the saved text and save confirmation, not
+                # every earlier lookup. All earlier evidence remains in the trace.
+                return messages[:2] + messages[start:]
+    return messages
+
+
 def centered_excerpt(text, limit, terms):
     pieces = text.split('[excerpt break]')
     relevant = [piece for piece in pieces if any(term and term in piece.casefold() for term in terms)]
@@ -82,6 +101,7 @@ def compact_result(output, candidates, documents, excerpt_chars, terms):
 
 def prepare_messages(messages, tools):
     terms = set()
+    call_terms = {}
     for message in messages:
         for call in message.get('tool_calls', []):
             if call.get('function', {}).get('name') == 'get_balance_sources':
@@ -89,16 +109,37 @@ def prepare_messages(messages, tools):
                     term = json.loads(call['function']['arguments']).get('term')
                     if isinstance(term, str):
                         terms.add(term.casefold())
+                        call_terms[call['id']] = term.casefold()
                 except (ValueError, TypeError):
                     pass
-    for candidates, documents, chars in ((3, 4, 700), (2, 3, 450), (1, 2, 250)):
+    latest = {}
+    for index, message in enumerate(messages):
+        if message.get('role') == 'tool':
+            try:
+                output = json.loads(message['content'])
+                for row in output.get('result', []):
+                    if isinstance(row, dict) and 'document_id' in row:
+                        latest[(row['document_id'], call_terms.get(message.get('tool_call_id'), ''))] = index
+            except (ValueError, TypeError, AttributeError):
+                pass
+    for candidates, documents, chars in ((3, 4, 700), (2, 3, 450), (1, 2, 250), (1, 1, 160)):
         prepared = []
-        for message in messages:
+        for index, message in enumerate(messages):
             item = protocol_message(message)
             if item.get('role') == 'tool':
                 try:
                     output = json.loads(item['content'])
-                    item['content'] = json.dumps(compact_result(output, candidates, documents, chars, terms),
+                    rows = output.get('result') if isinstance(output, dict) else None
+                    if isinstance(rows, list) and rows and all(isinstance(row, dict) and 'document_id' in row for row in rows):
+                        term = call_terms.get(message.get('tool_call_id'), '')
+                        unique = [row for row in rows if latest.get((row['document_id'], term)) == index]
+                        if len(unique) != len(rows):
+                            output['result'] = unique
+                            output['rows'] = len(unique)
+                            output['model_context_note'] = 'Duplicate source excerpts omitted here; the later lookup with the same document ID and search term supplies them. Full evidence remains in the audit trace.'
+                    own_term = call_terms.get(message.get('tool_call_id'))
+                    excerpt_terms = {own_term} if own_term else terms
+                    item['content'] = json.dumps(compact_result(output, candidates, documents, chars, excerpt_terms),
                                                  ensure_ascii=False, default=str, separators=(',', ':'))
                 except (ValueError, TypeError):
                     pass

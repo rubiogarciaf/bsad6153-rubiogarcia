@@ -3,10 +3,33 @@ from copy import deepcopy
 import json
 import unittest
 from app.agent_context import (MAX_INPUT_TOKENS, TokenAllowance, compact_result,
-                               input_tokens, prepare_messages, rate_headers, centered_excerpt)
+                               input_tokens, prepare_messages, rate_headers, centered_excerpt, saved_proposal_messages)
 
 
 class ContextTests(unittest.TestCase):
+    def test_duplicate_source_lookup_keeps_latest_evidence_without_mutating_trace(self):
+        messages = [{'role': 'system', 'content': 'Review.'}, {'role': 'user', 'content': 'Goal'}]
+        for index in range(2):
+            messages.extend([{'role': 'assistant', 'tool_calls': [{'id': str(index), 'function':
+                {'name': 'get_balance_sources', 'arguments': '{"term":"Sett"}'}}]},
+                {'role': 'tool', 'tool_call_id': str(index), 'content': json.dumps({'result':
+                    [{'document_id': 1, 'kind': 'patch_notes', 'excerpt': 'Sett health change.'}], 'rows': 1})}])
+        before = deepcopy(messages)
+        prepared, count = prepare_messages(messages, [])
+        self.assertEqual(json.loads(prepared[3]['content'])['rows'], 0)
+        self.assertEqual(json.loads(prepared[5]['content'])['rows'], 1)
+        self.assertEqual(messages, before)
+
+    def test_summary_retains_saved_proposal_and_tool_confirmation(self):
+        messages = [{'role': 'system', 'content': 'Review'}, {'role': 'user', 'content': 'Goal'},
+                    {'role': 'assistant', 'tool_calls': [{'id': 'lookup', 'function': {'name': 'get_balance_sources'}}]},
+                    {'role': 'tool', 'tool_call_id': 'lookup', 'content': '{"rows":10}'},
+                    {'role': 'assistant', 'tool_calls': [{'id': 'save', 'function': {'name': 'save_proposal', 'arguments': 'Complete saved text'}}]},
+                    {'role': 'tool', 'tool_call_id': 'save', 'content': '{"proposal_id":1}'}]
+        summary = saved_proposal_messages(messages)
+        self.assertEqual(summary, messages[:2] + messages[4:])
+        self.assertEqual(len(messages), 6)
+
     def test_source_excerpt_keeps_the_champion_and_change_after_the_leading_context(self):
         text = 'Unrelated introductory context. ' * 30 + 'Sett: base health increased from 600 to 620. ' + 'Other information. ' * 30
         shown = centered_excerpt(text, 250, {'sett'})

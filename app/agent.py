@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from examples.tool_use_example import TOOLS, run_tool, token_prices
-from app.agent_context import prepare_messages, protocol_message, TokenAllowance, rate_headers
+from app.agent_context import prepare_messages, protocol_message, TokenAllowance, rate_headers, saved_proposal_messages
 
 MAX_STEPS, MAX_COST, MAX_SECONDS = 20, 1.0, 600
 MAX_RESEARCH_CALLS = 6
@@ -323,13 +323,25 @@ def run_agent(settings, *, progress=None, store=None, execute=None, clock=time.m
                 choice = 'required' if current_schemas and not saved else ('auto' if current_schemas else 'none')
                 if not current_schemas:
                     phase = 'summary'
+            if saved:
+                phase, current_schemas, choice = 'summary', [], 'none'
             budget_note = (f"\nCurrent run budget: {used}/{MAX_STEPS} calls used; "
                 f"{research}/{MAX_RESEARCH_CALLS} retrieval calls used; {saved} proposals saved. "
                 f"Phase: {phase}. In writing phase, use existing evidence and save the complete proposal now. "
                 "If an adjustment is not supported, save a full further-investigation proposal instead. "
                 "In summary phase, give the final findings without calling tools. Empty comparison results must be reported honestly.")
-            budgeted = [dict(messages[0], content=messages[0]['content'] + budget_note)] + messages[1:]
-            prepared, estimated = prepare_messages(budgeted, current_schemas)
+            context_messages = saved_proposal_messages(messages) if saved else messages
+            budgeted = [dict(context_messages[0], content=context_messages[0]['content'] + budget_note)] + context_messages[1:]
+            try:
+                prepared, estimated = prepare_messages(budgeted, current_schemas)
+            except TimeoutError:
+                if phase == 'research' and has_candidates:
+                    force_proposal = True
+                    run['steps'].append({'event': 'writing_phase',
+                        'reason': 'Input room is low; use the available evidence to finish and save the proposal.'})
+                    persist()
+                    continue
+                raise
             # UTF-8 bytes upper-bound text tokens for the configured Groq tokenizer;
             # 4096 extra tokens cover framing/schema overhead. Reject huge prompts.
             input_bound = len(json.dumps([prepared, current_schemas], ensure_ascii=True).encode("utf-8")) + 4096

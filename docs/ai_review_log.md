@@ -85,3 +85,16 @@ numeric changes. Historical runs keep their recorded step allowances.
 Champion-focused excerpts retain the matching passage after its context.
 All 52 local agent checks passed, including full save/completion and empty-data
 stop cases. A hosted proposal-generation run is required for final proof.
+
+
+### Context-aware proposal completion
+
+The first twenty-step live attempt (Request 12 / Run 17) stopped at the input
+preflight guard after six calls. The worker now enters writing immediately
+when research context cannot fit, drops repeated same-document/same-term
+excerpts from model context only, and uses a smaller labeled excerpt tier
+when necessary. After a successful save, the final summary receives the saved
+proposal and its tool confirmation instead of all earlier research. Full audit
+evidence is retained. Each source excerpt is centered on its own lookup term.
+All 55 local checks passed. The website twenty-step controls are already live
+on 4981b65; this is a worker-only correction deployed through main.

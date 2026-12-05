@@ -236,6 +236,33 @@ class LoopTests(unittest.TestCase):
         self.assertEqual(run['status'], 'completed')
         self.assertTrue(any(s.get('kind') == 'save_proposal' for s in run['steps']))
 
+    def test_input_room_exhaustion_switches_to_saving_instead_of_stopping(self):
+        original = agent.prepare_messages
+        saved = []
+        def prepare(messages, schemas):
+            if len(schemas) > 1 and any(m.get('role') == 'tool' for m in messages):
+                raise TimeoutError('research context is full')
+            return original(messages, schemas)
+        def execute(kind, payload, remaining):
+            if kind == 'tool':
+                return {'result': [{'kind': 'scope'}, {'champion_id': 1, 'previous_picks': 40}], 'is_error': False}
+            if kind == 'save_proposal':
+                saved.append(payload)
+                return {'proposal_id': 1}
+            if saved:
+                self.assertEqual(payload['tool_choice'], 'none')
+                return {'message': {'role': 'assistant', 'content': 'Complete proposal saved.'},
+                        'finish_reason': 'stop', 'usage': {'input': 10, 'output': 10}}
+            if payload['tool_choice'] == 'required':
+                return model_call('save_proposal', {'content': 'Complete investigation proposal',
+                    'evidence': {'record_ids': {'champions': [1]}}})
+            return model_call('get_champion_statistics', {'metric': 'period_comparison'})
+        with patch.object(agent, 'prepare_messages', side_effect=prepare):
+            run = agent.run_agent({}, store=self.store, execute=execute)
+        self.assertEqual(run['status'], 'completed')
+        self.assertEqual(len(saved), 1)
+        self.assertTrue(any(s.get('event') == 'writing_phase' for s in run['steps']))
+
 
 class EvidenceTests(unittest.TestCase):
     def test_proposal_document_ids_are_validated_against_database(self):
