@@ -25,7 +25,7 @@ resource limits, fabricated evidence, permissions and the interface.
 ## Runtime and limits
 
 `app/agent.py` reads `docs/agent_design.md` into the agent's instructions. The
-Python dispatcher enforces eight combined model/tool calls, $1 and 600 seconds.
+Python dispatcher enforces 20 combined model/tool calls, $1 and 600 seconds.
 Every attempt is persisted as a `started` step before dispatch, then updated with
 arguments, results and outcome. Final findings/stop reasons are an additional
 audit event, not a model call. Failed calls, rejected proposals and unknown tool
@@ -160,7 +160,7 @@ The worker reads only numeric token-allowance headers and waits for their reset
 when needed, within the original ten-minute deadline. Waits appear in history
 and are split into intervals no longer than five seconds. Missing headers use
 a conservative local allowance based on actual usage. HTTP calls have no
-automatic retries; the eight-call and $1 gates still apply. Response-only model
+automatic retries; the recorded step-limit and $1 gates still apply. Response-only model
 reasoning is omitted from subsequent messages. Provider bodies stay private;
 HTTP 413 has a distinct readable error. The tokenizer is pinned and warmed in
 the GitHub environment before the investigation starts.

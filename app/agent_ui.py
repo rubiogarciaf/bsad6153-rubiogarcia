@@ -1,6 +1,6 @@
 """Protected agent controls; rendered only after the existing server-side sign-in."""
 import streamlit as st
-from app.agent import history, review
+from app.agent import history, review, MAX_STEPS
 from app.agent_queue import enqueue, requests
 from app.agent_display import readable_run, public_trace, candidate_table, period_label
 from app.agent_dispatch import start_worker, WorkerStartError
@@ -24,7 +24,7 @@ def agent_panel():
         return
     with st.expander("Champion balance review agent"):
         st.caption("NA · ranked solo queue · stored Riot API sample · latest 7 complete UTC days versus preceding 7 days. "
-                   "Up to 8 model/tool calls, $1, 10 minutes. Approval records your decision only.")
+                   f"Up to {MAX_STEPS} model/tool calls, $1, 10 minutes. Approval records your decision only.")
         st.caption("Run agent saves your request and asks GitHub to start it immediately. Worker allocation can take a short time.")
         st.info("The agent reads stored official Riot patch notes and champion/item snapshots. "
                 "Proposals require matching versions, dates and modes; stale or missing evidence calls for investigation.")
@@ -102,7 +102,7 @@ def live_history():
                 else:
                     st.markdown(result['summary'])
                 count = len(result['timeline'])
-                st.caption(f"{count} of 8 allowed steps used · Accounted cost: ${float(run['cost_usd']):.6f}")
+                st.caption(f"{count} of {result['max_steps']} allowed steps used · Accounted cost: ${float(run['cost_usd']):.6f}")
                 settings = result['settings']
                 if settings:
                     st.caption(f"Rank: {settings.get('rank_range', 'Unknown')} · Minimum observations per champion per period: "

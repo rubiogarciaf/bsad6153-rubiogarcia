@@ -15,6 +15,12 @@ def failed_run():
 
 
 class DisplayTests(unittest.TestCase):
+    def test_historical_runs_keep_their_original_allowance(self):
+        run = failed_run()
+        self.assertEqual(readable_run(run)['max_steps'], 8)
+        run['steps'][0]['max_steps'] = 20
+        self.assertEqual(readable_run(run)['max_steps'], 20)
+
     def test_old_failure_explains_unknown_cause_and_keeps_retrieved_candidates(self):
         result = readable_run(failed_run())
         self.assertTrue(result['incomplete'])

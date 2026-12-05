@@ -54,11 +54,14 @@ class LoopTests(unittest.TestCase):
             self.assertEqual(self.store.history[-1]["steps"][-1]["state"], "started")
             return model_call() if kind == "model" else {"result": [], "is_error": False}
 
-        run = agent.run_agent({}, store=self.store, execute=execute)
-        self.assertEqual(kinds, ["model", "tool"] * 4)
+        with patch.object(agent, 'MAX_STEPS', 8):
+            run = agent.run_agent({}, store=self.store, execute=execute)
+        self.assertEqual(kinds[:4], ["model", "tool"] * 2)
+        self.assertEqual(len([s for s in run['steps'] if 'step' in s]), 8)
+        self.assertLessEqual(len(kinds), 8)
         self.assertEqual(run["status"], "stopped")
-        self.assertIn("Eight-step", run["steps"][-1]["reason"])
-        self.assertTrue(all(s["state"] == "completed" for s in run["steps"][:-1]))
+        self.assertIn("8-step", run["steps"][-1]["reason"])
+        self.assertTrue(all(s["state"] in ("completed", "rejected") for s in run["steps"][:-1]))
 
     def test_budget_prevents_first_dispatch(self):
         with patch.dict(os.environ, {"GROQ_PRICE_INPUT_PER_MTOK": "1000000"}):
@@ -177,6 +180,61 @@ class LoopTests(unittest.TestCase):
         self.assertEqual(error.exception.code, 'request_too_large')
         response.json.assert_not_called()
         post.assert_called_once()
+
+    def test_research_closes_and_one_complete_proposal_is_saved_before_summary(self):
+        research_calls, model_calls, saves = [], [], []
+        candidate = {'kind': 'scope'}
+        row = {'champion_id': 1, 'champion': 'Example', 'previous_picks': 40, 'recent_picks': 60}
+        def execute(kind, payload, remaining):
+            if kind == 'tool':
+                research_calls.append(payload['name'])
+                return {'result': [candidate, row], 'rows': 2, 'is_error': False}
+            if kind == 'save_proposal':
+                saves.append(payload)
+                return {'proposal_id': 101}
+            model_calls.append(deepcopy(payload))
+            if payload['tool_choice'] == 'required':
+                self.assertEqual([t['function']['name'] for t in payload['tools']], ['save_proposal'])
+                return model_call('save_proposal', {'content': 'Complete supported investigation proposal',
+                    'evidence': {'record_ids': {'champions': [1]}}})
+            if saves:
+                return {'message': {'role': 'assistant', 'content': 'Proposal saved for human review.'},
+                        'finish_reason': 'stop', 'usage': {'input': 10, 'output': 10}}
+            return model_call('get_champion_statistics', {'metric': 'period_comparison'})
+        run = agent.run_agent({}, store=self.store, execute=execute)
+        self.assertEqual(run['status'], 'completed')
+        self.assertEqual(len(research_calls), 6)
+        self.assertEqual(len(saves), 1)
+        self.assertLessEqual(len([s for s in run['steps'] if 'step' in s]), 20)
+        self.assertIn('Phase: writing', next(p for p in model_calls if p['tool_choice'] == 'required')['messages'][0]['content'])
+        self.assertTrue(all(s['max_steps'] == 20 for s in run['steps'] if 'step' in s))
+
+    def test_empty_comparison_can_finish_without_a_proposal(self):
+        def execute(kind, payload, remaining):
+            if kind == 'tool':
+                return {'result': [{'kind': 'scope'}], 'rows': 1, 'is_error': False}
+            if any(s.get('kind') == 'tool' for s in self.store.history[-1]['steps']):
+                return {'message': {'role': 'assistant', 'content': 'No qualifying champions.'},
+                        'finish_reason': 'stop', 'usage': {'input': 10, 'output': 10}}
+            return model_call('get_champion_statistics', {'metric': 'period_comparison'})
+        run = agent.run_agent({}, store=self.store, execute=execute)
+        self.assertEqual(run['status'], 'completed')
+        self.assertEqual(self.store.proposals, [])
+
+    def test_early_final_answer_with_candidates_requests_a_saved_proposal(self):
+        decisions = iter([model_call('get_champion_statistics', {'metric': 'period_comparison'}),
+            {'message': {'role': 'assistant', 'content': 'A draft without saving.'},
+             'finish_reason': 'stop', 'usage': {'input': 10, 'output': 10}},
+            model_call('save_proposal', {'content': 'Evidence-backed investigation plan', 'evidence': {'record_ids': {'champions': [1]}}}),
+            {'message': {'role': 'assistant', 'content': 'Saved.'}, 'finish_reason': 'stop', 'usage': {'input': 10, 'output': 10}}])
+        def execute(kind, payload, remaining):
+            if kind == 'tool':
+                return {'result': [{'kind': 'scope'}, {'champion_id': 1, 'previous_picks': 40}], 'is_error': False}
+            if kind == 'save_proposal': return {'proposal_id': 1}
+            return next(decisions)
+        run = agent.run_agent({}, store=self.store, execute=execute)
+        self.assertEqual(run['status'], 'completed')
+        self.assertTrue(any(s.get('kind') == 'save_proposal' for s in run['steps']))
 
 
 class EvidenceTests(unittest.TestCase):
