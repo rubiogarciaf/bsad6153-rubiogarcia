@@ -44,7 +44,8 @@ def readable_run(run):
         tool_labels = {"get_champion_statistics": "Compare champion performance",
                        "get_balance_sources": "Check official Riot sources",
                        "get_dataset_scope": "Check available match data", "get_matchups": "Check champion matchups"}
-        action = {"model": "Ask the AI to analyze evidence", "save_proposal": "Save a proposal for your review"}.get(
+        model_action = {'writing': 'Write the proposal', 'summary': 'Summarize the review'}.get(step.get('phase'), 'Analyze evidence')
+        action = {"model": model_action, "save_proposal": "Save a proposal for your review"}.get(
             kind, tool_labels.get(args.get("name"), "Read evidence"))
         timeline.append({"Step": step["step"], "Action": action, "Outcome": step.get("state", "unknown").replace("_", " ")})
         if kind != "tool" or step.get("state") != "completed":
@@ -60,7 +61,8 @@ def readable_run(run):
         settings = json.loads(run.get("goal", "").split(": ", 1)[1])
     except (ValueError, IndexError, TypeError):
         pass
-    return dict(summary=summary, scope=scope, candidates=candidates, timeline=timeline,
+    limit = next((s['max_steps'] for s in steps if type(s.get('max_steps')) is int and 0 < s['max_steps'] <= 1000), 8)
+    return dict(summary=summary, scope=scope, candidates=candidates, timeline=timeline, max_steps=limit,
                 settings=settings, incomplete=status != "completed")
 
 

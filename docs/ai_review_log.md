@@ -69,3 +69,19 @@ showed no deployment for the release push. The user explicitly authorized
 one manual website deployment. Render deployment dep-dca3m2u8bjmc738r2pe0
 then reached live on f02cb02. The token and all other service secrets were
 preserved. Website health returned HTTP 200 / ok.
+
+
+## Complete proposal allowance — December 5, 2026
+
+At the user's explicit request for a full proposal, increased the combined
+model/tool allowance from eight to twenty calls. The $1 cost ceiling and
+ten-minute investigation deadline remain. The model receives remaining-budget
+updates; retrievals stop after six calls or sooner near the budget/deadline,
+then the available tool schema focuses on saving and summarizing. With actual
+candidates, an unsaved draft triggers the proposal-writing phase within the
+same active run; no ended run is automatically retried. Missing balance
+evidence requires a complete labeled investigation plan, never invented
+numeric changes. Historical runs keep their recorded step allowances.
+Champion-focused excerpts retain the matching passage after its context.
+All 52 local agent checks passed, including full save/completion and empty-data
+stop cases. A hosted proposal-generation run is required for final proof.

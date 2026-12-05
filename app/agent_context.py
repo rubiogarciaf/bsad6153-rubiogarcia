@@ -27,6 +27,21 @@ def protocol_message(message):
                      if key in {'role', 'content', 'tool_calls', 'tool_call_id', 'name'}})
 
 
+def centered_excerpt(text, limit, terms):
+    pieces = text.split('[excerpt break]')
+    relevant = [piece for piece in pieces if any(term and term in piece.casefold() for term in terms)]
+    if not relevant:
+        return text[:limit]
+    relevant = relevant[-2:]
+    budget = max(1, (limit - 5 * (len(relevant) - 1)) // len(relevant))
+    shown = []
+    for piece in relevant:
+        positions = [piece.casefold().find(term) for term in terms if term and term in piece.casefold()]
+        start = max(0, min(positions) - min(100, budget // 4))
+        shown.append(piece[start:start + budget])
+    return '\n...\n'.join(shown)[:limit]
+
+
 def compact_result(output, candidates, documents, excerpt_chars, terms):
     result = deepcopy(output)
     rows = result.get('result') if isinstance(result, dict) else None
@@ -50,7 +65,7 @@ def compact_result(output, candidates, documents, excerpt_chars, terms):
         shown = rows[:documents]
         for row in shown:
             text = row.get('excerpt', '')
-            row['excerpt'] = text[:excerpt_chars]
+            row['excerpt'] = centered_excerpt(text, excerpt_chars, terms)
             row['excerpt_truncated_for_context'] = len(text) > excerpt_chars
             row.pop('content_sha256', None)
         result['result'] = shown

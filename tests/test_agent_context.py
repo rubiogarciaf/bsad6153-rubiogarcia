@@ -3,10 +3,16 @@ from copy import deepcopy
 import json
 import unittest
 from app.agent_context import (MAX_INPUT_TOKENS, TokenAllowance, compact_result,
-                               input_tokens, prepare_messages, rate_headers)
+                               input_tokens, prepare_messages, rate_headers, centered_excerpt)
 
 
 class ContextTests(unittest.TestCase):
+    def test_source_excerpt_keeps_the_champion_and_change_after_the_leading_context(self):
+        text = 'Unrelated introductory context. ' * 30 + 'Sett: base health increased from 600 to 620. ' + 'Other information. ' * 30
+        shown = centered_excerpt(text, 250, {'sett'})
+        self.assertIn('Sett: base health increased from 600 to 620.', shown)
+        self.assertLessEqual(len(shown), 250)
+
     def test_large_evidence_fits_without_mutating_full_audit_results(self):
         stats = {'rows': 20, 'result': [{'kind': 'scope', 'previous_start': '2026-11-21',
                                        'recent_start': '2026-11-28', 'end_exclusive': '2026-12-05'}] + [

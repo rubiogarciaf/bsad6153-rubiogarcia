@@ -7,6 +7,7 @@ from urllib.request import urlopen
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from app.agent import history, connection
 from app.agent_queue import requests
+from app.agent_display import readable_run
 
 
 def main():
@@ -23,7 +24,7 @@ def main():
         raise RuntimeError('No completed hosted request')
     run = next(r for r in runs if r['run_id']==completed['run_id'])
     count = len([s for s in run['steps'] if 'step' in s])
-    if run['status'] != 'completed' or count > 8 or run['cost_usd'] > 1:
+    if run['status'] != 'completed' or count > readable_run(run)['max_steps'] or run['cost_usd'] > 1:
         raise RuntimeError('Unexpected completed trace or budget')
     print(f"PASS: app_reader sees completed request {completed['request_id']} / run {run['run_id']}: {count} calls, ${run['cost_usd']}")
     print(f'Visible saved proposals: {len(proposals)}; no review decisions were made')

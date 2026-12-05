@@ -27,7 +27,7 @@ It is never sent to the model, browser, queue records or traces.
    require a note. These decisions only update review fields; they execute no
    balance changes.
 
-The worker retains eight combined model/tool calls, a $1 maximum permitted model
+The worker retains 20 combined model/tool calls, a $1 maximum permitted model
 cost and a ten-minute investigation deadline. Failures/timeouts preserve reserved
 cost. Every attempted call is recorded before dispatch. Source IDs are checked in
 the proposal-insertion transaction. The queue worker claims atomically and does
