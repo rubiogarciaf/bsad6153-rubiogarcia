@@ -164,3 +164,23 @@ automatic retries; the eight-call and $1 gates still apply. Response-only model
 reasoning is omitted from subsequent messages. Provider bodies stay private;
 HTTP 413 has a distinct readable error. The tokenizer is pinned and warmed in
 the GitHub environment before the investigation starts.
+
+
+### Hosted request-limit verification
+
+GitHub verification 47541742554 processed approved Request 10 as Run 15.
+All four model calls completed: actual input token counts were 1,874, 2,707,
+3,647 and 3,942; preflight estimates were 2,457, 3,408, 4,471 and 4,886.
+The worker waited 32 and 27 seconds for allowance resets. No request-size
+rejection occurred. Accounted cost was $0.004373. The run stopped at the
+existing eight-call cap before saving a proposal, so this verifies the
+request-size repair, not completed balance recommendations. No second
+verification run or automatic retry was submitted. All 76 hosted checks
+passed (47 agent, 7 statistics, 14 app boundary and 8 chatbot checks).
+
+Worker source: 7301690; website source: f02cb02. After automatic approval
+review rejected a deployment as redundant, list_deploys and list_events
+showed no deployment for the release push. The user explicitly authorized
+one manual website deployment. Render deployment dep-dca3m2u8bjmc738r2pe0
+then reached live on f02cb02. The token and all other service secrets were
+preserved. Website health returned HTTP 200 / ok.
