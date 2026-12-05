@@ -56,3 +56,20 @@ class QueueTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 run_agent.main()
         claim.assert_not_called()
+
+    def test_targeted_worker_cannot_consume_a_different_request(self):
+        with patch.object(queue, 'connection') as connect:
+            conn = connect.return_value.__enter__.return_value
+            conn.execute.return_value.fetchall.return_value = []
+            queue.claim(7)
+        sql, params = conn.execute.call_args.args
+        self.assertIn('and request_id=%s', sql)
+        self.assertIn("status='queued'", sql)
+        self.assertEqual(params, (7,))
+
+    def test_invalid_target_never_connects(self):
+        with patch.object(queue, 'connection') as connect:
+            for value in (True, 0, -1, '7'):
+                with self.assertRaises(ValueError):
+                    queue.claim(value)
+        connect.assert_not_called()

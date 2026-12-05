@@ -20,7 +20,10 @@ def main():
     if args.cleanup:
         fail_active()
         return 0
-    request = claim()
+    target = os.getenv('AGENT_REQUEST_ID', '').strip()
+    if target and (not target.isascii() or not target.isdigit() or not 0 < int(target) < 9223372036854775808):
+        raise ValueError('Invalid request ID')
+    request = claim(int(target) if target else None)
     if not request:
         print('No queued request; no model calls made.')
         return 0

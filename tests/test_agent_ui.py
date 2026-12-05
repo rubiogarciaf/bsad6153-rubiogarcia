@@ -30,6 +30,7 @@ agent_panel()
 
     def test_run_queues_selected_settings_without_executing_model(self):
         with patch.object(agent_ui, "enqueue", return_value=12) as runner, \
+             patch.object(agent_ui, "start_worker") as start, \
              patch.object(agent_ui, "requests", return_value=[]), \
              patch.object(agent_ui, "history", return_value=([], [])):
             at = self.page()
@@ -37,6 +38,24 @@ agent_panel()
         self.assertFalse(at.exception)
         self.assertEqual(runner.call_args.args[0], dict(rank_range="ALL", min_picks=30, win_change_pp=3, pick_change_pp=2))
         self.assertEqual(at.session_state["assistant_last_request"], 12)
+        start.assert_called_once_with(12)
+        self.assertTrue(any('Starting request 12' in item.value for item in at.success))
+
+    def test_failed_start_preserves_request_and_exposes_explicit_start_button(self):
+        queued = dict(request_id=7, status='queued', run_id=None, failure_reason=None)
+        with patch.object(agent_ui, 'enqueue', return_value=7) as enqueue, \
+             patch.object(agent_ui, 'start_worker', side_effect=[agent_ui.WorkerStartError('Your request is saved. Startup unavailable.'), None]) as start, \
+             patch.object(agent_ui, 'requests', return_value=[queued]), \
+             patch.object(agent_ui, 'history', return_value=([], [])):
+            at = self.page()
+            next(b for b in at.button if b.label == 'Run agent').click().run()
+            self.assertTrue(any('Startup unavailable' in item.value for item in at.error))
+            self.assertEqual(at.session_state['assistant_last_request'], 7)
+            next(b for b in at.button if b.label == 'Start saved request').click().run()
+        self.assertFalse(at.exception)
+        enqueue.assert_called_once()
+        self.assertEqual(start.call_count, 2)
+        self.assertEqual(at.session_state['assistant_worker_start_requested'], 7)
 
     def test_failed_run_shows_explanation_and_candidates_before_technical_trace(self):
         from test_agent_display import failed_run

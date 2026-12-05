@@ -4,6 +4,14 @@ on:
     - cron: '*/5 * * * *'
   workflow_dispatch:
     inputs:
+      start_now:
+        description: Start a saved request without repeating the push-time test suite
+        type: boolean
+        default: false
+      request_id:
+        description: Process only this queued request (blank checks the queue)
+        type: string
+        default: ''
       setup:
         description: Apply the additive request queue and grants
         type: boolean
@@ -31,7 +39,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   test:
-    if: github.event_name != 'schedule'
+    if: github.event_name != 'schedule' && inputs.start_now != true
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -77,6 +85,7 @@ jobs:
       - name: Process one queued request
         id: consume
         env:
+          AGENT_REQUEST_ID: ${{ inputs.request_id }}
           APP_DATABASE_URL: ${{ secrets.APP_DATABASE_URL }}
           AGENT_DATABASE_URL: ${{ secrets.AGENT_DATABASE_URL }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
