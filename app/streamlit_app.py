@@ -4,9 +4,11 @@ from datetime import datetime, timedelta, timezone  # Work with collection times
 from decimal import Decimal  # Recognize PostgreSQL decimal values before preparing chart-friendly numbers.
 from hashlib import sha256  # Build a connection-specific cache key without using the raw credential as an argument.
 from html import escape  # Escape database text before inserting it into our HTML cards.
+import hmac  # Compare password bytes without timing-dependent string equality.
 import os  # Read private configuration from environment variables.
 from pathlib import Path  # Resolve project files independently of the current working directory.
 import re  # Parse query labels, remove SQL comments, and validate artwork identifiers.
+import sys
 
 from dotenv import load_dotenv  # Load local private settings from .env without printing them.
 import pandas as pd  # Prepare tables, filters, CSV downloads, and chart data.
@@ -16,6 +18,9 @@ from psycopg.rows import dict_row  # Return database rows as dictionaries keyed 
 import streamlit as st  # Create the dashboard, widgets, messages, and data caches.
 
 ROOT = Path(__file__).resolve().parents[1]  # Locate the repository root one directory above app/.
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from examples.tool_use_example import ask
 CACHE_TTL = 300  # Five minutes; scheduled ingestion is daily (09:17 UTC).
 ROLES = {"TOP": "Top", "JUNGLE": "Jungle", "MIDDLE": "Mid", "BOTTOM": "Bot", "UTILITY": "Support"}  # Map stored Riot role codes to the readable labels used by cards, plots, and filters.
 VIEWS = {  # Map each visible navigation label to its existing SQL query identifier.
@@ -287,6 +292,64 @@ def table(rows, key):  # Filter and render returned rows, with friendly empty st
                        file_name=f"league_lens_{key}.csv", mime="text/csv", key=f"download_{key}")  # Give the export a query-specific filename, content type, and widget key.
 
 
+def sign_out():  # Clear private assistant state while preserving public dashboard filters.
+    for key in list(st.session_state):  # Iterate over a copy because keys are removed below.
+        if key == "signed_in" or key == "messages" or key.startswith(("chat_", "assistant_")):  # Reserve these names for private chatbot and agent state.
+            del st.session_state[key]  # Discard authentication, submitted passwords, and private conversation/action state.
+
+
+def signed_in():  # Gate only the assistant; public data never requires this password.
+    load_dotenv(ROOT / ".env", override=False)  # Support local settings without replacing the hosting environment.
+    expected = os.environ.get("APP_PASSWORD", "")  # Keep the shared instructor password outside source code.
+    if not expected:  # Missing configuration must never grant assistant access.
+        sign_out()  # Revoke any existing session if password sign-in is disabled.
+        st.info("Assistant sign-in is currently unavailable.")  # Keep configuration details out of the public interface.
+        return False  # Leave all assistant features hidden.
+    if st.session_state.get("signed_in", False):  # Reuse authentication only within this visitor's Streamlit session.
+        st.caption("Signed in for instructor access.")  # Identify the private access state without displaying a credential.
+        st.button("Sign out", on_click=sign_out)  # Clear private state before the next page render.
+        return True  # Allow the caller to render the protected area.
+
+    def check_password():  # Process the submitted password before Streamlit reruns the page.
+        attempt = st.session_state.pop("assistant_password", "")  # Remove the password from widget state immediately after submission.
+        st.session_state["signed_in"] = hmac.compare_digest(attempt.encode(), expected.encode())  # Compare UTF-8 bytes to support all password characters.
+        st.session_state["assistant_login_failed"] = not st.session_state["signed_in"]  # Retain only a generic failure flag.
+
+    st.caption("Owner and instructors: sign in to use the assistant.")  # Explain why this optional sign-in exists.
+    with st.form("assistant_sign_in", clear_on_submit=True):  # Submit once and clear the entered credential.
+        st.text_input("Password", type="password", key="assistant_password")  # Mask the credential and keep it out of URLs.
+        st.form_submit_button("Sign in", on_click=check_password)  # Authenticate before rendering any protected content.
+    if st.session_state.get("assistant_login_failed", False):  # Show feedback only after an unsuccessful submission.
+        st.error("That password is incorrect.")  # Never echo the attempt or expected password.
+    return False  # A fresh session or unsuccessful attempt cannot render the assistant.
+
+
+def assistant():  # Render the shared access boundary for Milestone 5 and Milestone 6.
+    if not signed_in():  # Put all future chatbot UI, model calls, and agent actions below this server-side check.
+        return  # Signed-out visitors receive no chat input or private conversation.
+    st.subheader("Assistant")  # This area is visible only after a successful sign-in.
+    st.caption("This prototype answers match-load freshness questions. Champion statistics tools are not implemented yet.")
+    for item in st.session_state.get("messages", []):
+        with st.chat_message(item["role"]):
+            st.markdown(item["content"])
+            if "trace" in item:
+                with st.expander("Trace"):
+                    st.json(item["trace"])
+    question = st.chat_input("Ask about match-data freshness", key="chat_question")
+    if question:
+        trace = {}
+        try:
+            with st.spinner("Checking match data..."):
+                answer, _ = ask(question, trace=trace)
+        except Exception:
+            answer = "The assistant is unavailable. Please try again later."
+        st.session_state.setdefault("messages", []).extend([
+            {"role": "user", "content": question},
+            {"role": "assistant", "content": answer, "trace": trace},
+        ])
+        st.rerun()
+
+
 def main():  # Assemble navigation, freshness, cached data loading, views, and public error messages.
     st.set_page_config(page_title="League Lens | Champion research", page_icon="⚔", layout="wide")  # Set the browser title, icon, and wide dashboard layout before rendering the page.
     st.set_option("client.showErrorDetails", False)  # Disable detailed public Python errors; config.toml also sets showErrorDetails to none.
@@ -305,6 +368,8 @@ def main():  # Assemble navigation, freshness, cached data loading, views, and p
             champion_art.clear()  # Invalidate the optional champion artwork-key lookup.
             result.clear()  # Invalidate cached query results so the active view reads them again on this rerun.
         st.caption("Results cached for up to 5 minutes. Collection scheduled daily at 09:17 UTC.")  # Explain the displayed data, freshness, chart behavior, attribution, or interpretation limit in secondary text.
+        st.divider()  # Separate optional private access from the public dashboard controls.
+        assistant()  # Gate assistant features independently of database availability and public data views.
     st.markdown('<section class="hero" aria-label="Champion research with Lux splash artwork">'  # Open the accessible hero banner backed by official Lux artwork.
                 '<div><div class="eyebrow">LEAGUE OF LEGENDS · CHAMPION RESEARCH</div>'  # Identify the page as a League of Legends champion-research dashboard.
                 '<h1>Find your next champion.</h1>'  # Provide the page’s primary heading within the artwork banner.

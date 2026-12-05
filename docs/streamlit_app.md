@@ -1,5 +1,35 @@
 # League Lens draft
 
+## Instructor sign-in
+
+All five data views, filters, charts, and CSV downloads remain public. The sidebar
+uses the template's shared-password approach: configure `APP_PASSWORD` privately
+in the local `.env` and in Render's web-service Environment settings. Use a strong,
+unique password and share it only with the owner and instructors. No real password
+belongs in source code, `.env.example`, screenshots, or this guide. Existing Render
+services need the new variable added in their Environment settings; editing the
+local Blueprint alone does not configure the running service.
+
+The masked form compares UTF-8 password bytes with `hmac.compare_digest` and
+clears the submitted password from widget state. Authentication is per Streamlit
+session and is never cached across visitors. Missing configuration and incorrect
+passwords leave the assistant hidden. Sign out clears authentication and private
+`messages`, `chat_*`, and `assistant_*` session keys while preserving data filters.
+A new browser session requires sign-in again. After changing the shared password,
+restart/redeploy the service to invalidate existing authenticated sessions.
+
+The protected area currently confirms instructor access; the chatbot and agent
+are still future work. Place their widgets, history, model calls, and actions in
+`assistant()` below its `signed_in()` check. Do not put private conversations or
+agent results in the public data caches. Sign-in is available even when the data
+connection is unavailable or the cohort is empty.
+
+The form follows Streamlit's [password widget](https://docs.streamlit.io/develop/api-reference/widgets/st.text_input)
+and [session-state callback](https://docs.streamlit.io/develop/api-reference/caching-and-state/st.session_state)
+APIs. Shared-password access does not provide individual instructor identities.
+
+## Dashboard
+
 From the repository root in PowerShell:
 
 ```powershell
@@ -55,7 +85,7 @@ Refresh data clears the app's cached metadata and results. Expiration takes effe
 on the next interaction, rather than polling continuously. No player identities
 are selected for display. The interface states the sample and interpretation limits.
 
-Reader boundary checks:
+Reader boundary and instructor sign-in checks (using fixed data, without external services):
 
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -p test_streamlit_app.py

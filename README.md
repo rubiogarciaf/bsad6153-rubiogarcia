@@ -1,24 +1,14 @@
 # League Lens
 
-Read-only League of Legends champion research dashboard built with Streamlit and PostgreSQL.
+Live website: https://league-lens.onrender.com
 
-This release branch contains only the deployable dashboard. Coursework and ingestion remain on their existing branches and in the local working project.
+Read-only champion research dashboard with instructor sign-in and a database-grounded freshness chatbot.
 
-## Run locally
+Run with `python -m streamlit run app/streamlit_app.py` after installing requirements.txt.
+Configure APP_DATABASE_URL privately using the app_reader database account.
+Configure APP_PASSWORD, GROQ_API_KEY, and GROQ_MODEL privately in Render to enable the signed-in chatbot.
+Optional GROQ_PRICE_INPUT_PER_MTOK and GROQ_PRICE_OUTPUT_PER_MTOK configure cost estimates.
+Never commit the private .env file or credentials.
 
-Use Python 3.12, install requirements.txt, and set APP_DATABASE_URL privately to the existing app_reader connection. Then run:
-
-    python -m streamlit run app/streamlit_app.py
-
-## Deploy
-
-Use Render New > Blueprint with this branch and render.yaml. The Blueprint uses a free web service and prompts for APP_DATABASE_URL. See [deployment instructions](docs/deployment.md) and [dashboard behavior](docs/streamlit_app.md).
-
-## Verify
-
-    python -m unittest discover -s tests -p test_streamlit_app.py
-
-Data and champion artwork: Riot Games API / Data Dragon. Independent educational fan project, not endorsed by Riot Games.
-
-Live website: [League Lens](https://league-lens.onrender.com). Hosted on Render Free in Ohio.
-
+This release branch contains the website and its tests. Coursework and ingestion remain on their own branches.
+Run tests with `python -m unittest discover -s tests`.

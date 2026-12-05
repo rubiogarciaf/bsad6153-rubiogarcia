@@ -15,6 +15,7 @@ data/raw/
 __pycache__/
 *.pyc
 .pytest_cache/
+.test-tmp/
 .streamlit/secrets.toml
 .DS_Store
 Thumbs.db

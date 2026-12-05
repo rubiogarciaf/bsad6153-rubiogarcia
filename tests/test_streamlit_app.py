@@ -1,4 +1,4 @@
-"""Reader boundary tests; no external database or writes are needed."""
+"""Reader and instructor sign-in checks; no external services are needed."""
 import importlib.util
 import os
 import re
@@ -6,10 +6,121 @@ from pathlib import Path
 import unittest
 from unittest.mock import MagicMock, patch
 
+from streamlit.testing.v1 import AppTest
+
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("league_app", ROOT / "app/streamlit_app.py")
 app = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(app)
+
+
+class SignInTests(unittest.TestCase):
+    """Exercise real form submissions and session isolation without network access."""
+
+    def setUp(self):
+        self.env = patch.dict(os.environ, {"APP_PASSWORD": "instructor-test-🔑"})
+        self.env.start()
+        self.addCleanup(self.env.stop)
+        self.dotenv = patch("dotenv.load_dotenv")
+        self.dotenv.start()
+        self.addCleanup(self.dotenv.stop)
+
+    def dashboard(self, empty=False):
+        # Run the real page with fixed data so public rendering is also covered.
+        source = f'''
+import runpy
+from datetime import datetime, timezone
+ns = runpy.run_path({str(ROOT / "app/streamlit_app.py")!r})
+page = ns["main"]
+now = datetime.now(timezone.utc)
+page.__globals__.update(
+    database_url=lambda: "test-reader",
+    metadata=lambda key: {{"snapshots": [] if {empty!r} else [now], "loaded_at": now, "checked_at": now}},
+    patches=lambda *args: [{{"patch": "26.1", "games": 10, "performances": 20, "players": 5}}],
+    champion_art=lambda *args: {{}},
+    result=lambda *args: [{{"champion": "Lux", "picks": 10, "win_pct": 60.0, "pick_share_pct": 50.0}}],
+)
+page()
+'''
+        return AppTest.from_string(source, default_timeout=30).run()
+
+    def submit(self, at, password):
+        at.text_input(key="assistant_password").input(password)
+        next(button for button in at.button if button.label == "Sign in").click().run()
+        self.assertFalse(at.exception)
+
+    def has_assistant(self, at):
+        return any(heading.value == "Assistant" for heading in at.subheader)
+
+    def test_signed_out_sees_data_but_no_assistant_or_chat(self):
+        at = self.dashboard()
+        self.assertFalse(at.exception)
+        self.assertEqual(at.dataframe[0].value.iloc[0]["champion"], "Lux")
+        self.assertFalse(self.has_assistant(at))
+        self.assertEqual(len(at.chat_input), 0)
+        password = at.text_input(key="assistant_password").proto
+        self.assertEqual(password.type, password.PASSWORD)
+
+    def test_wrong_and_empty_passwords_stay_signed_out(self):
+        at = self.dashboard()
+        for password in ("", "incorrect"):
+            self.submit(at, password)
+            self.assertFalse(self.has_assistant(at))
+            self.assertEqual(at.error[0].value, "That password is incorrect.")
+            self.assertEqual(at.text_input(key="assistant_password").value, "")
+            self.assertEqual(len(at.dataframe), 1)
+
+    def test_login_persists_but_other_visitors_stay_signed_out(self):
+        at = self.dashboard()
+        self.submit(at, os.environ["APP_PASSWORD"])
+        self.assertTrue(self.has_assistant(at))
+        self.assertNotIn("assistant_password", at.session_state)
+        at.run()
+        self.assertTrue(self.has_assistant(at))
+        self.assertFalse(self.has_assistant(self.dashboard()))
+
+    def test_sign_out_removes_private_state_and_preserves_public_filters(self):
+        at = self.dashboard()
+        self.submit(at, os.environ["APP_PASSWORD"])
+        at.session_state["messages"] = [{"role": "user", "content": "private"}]
+        at.session_state["assistant_pending_action"] = "private action"
+        at.session_state["chat_history"] = "private history"
+        at.text_input(key="search_Q2").input("Lux").run()
+        next(button for button in at.button if button.label == "Sign out").click().run()
+        self.assertFalse(at.exception)
+        self.assertFalse(self.has_assistant(at))
+        for key in ("messages", "assistant_pending_action", "chat_history", "signed_in"):
+            self.assertNotIn(key, at.session_state)
+        self.assertEqual(at.text_input(key="search_Q2").value, "Lux")
+        self.assertEqual(len(at.dataframe), 1)
+
+    def test_missing_password_revokes_access_and_keeps_data_public(self):
+        at = self.dashboard()
+        self.submit(at, os.environ["APP_PASSWORD"])
+        os.environ["APP_PASSWORD"] = ""
+        at.run()
+        self.assertFalse(at.exception)
+        self.assertFalse(self.has_assistant(at))
+        self.assertNotIn("signed_in", at.session_state)
+        self.assertEqual(len(at.dataframe), 1)
+        self.assertFalse(any(button.label == "Sign in" for button in at.button))
+
+    def test_sign_in_remains_available_without_snapshots(self):
+        at = self.dashboard(empty=True)
+        self.submit(at, os.environ["APP_PASSWORD"])
+        self.assertTrue(self.has_assistant(at))
+
+    def test_signed_in_chat_calls_shared_function_and_clears_on_sign_out(self):
+        at = self.dashboard()
+        self.submit(at, os.environ["APP_PASSWORD"])
+        with patch("examples.tool_use_example.ask", return_value=("Last loaded today. Sources: test", None)) as ask:
+            at.chat_input(key="chat_question").set_value("When was data loaded?").run()
+        self.assertFalse(at.exception)
+        ask.assert_called_once_with("When was data loaded?", trace={})
+        self.assertEqual(at.session_state["messages"][-1]["content"], "Last loaded today. Sources: test")
+        next(button for button in at.button if button.label == "Sign out").click().run()
+        self.assertNotIn("messages", at.session_state)
+        self.assertEqual(len(at.chat_input), 0)
 
 
 class ReaderTests(unittest.TestCase):
