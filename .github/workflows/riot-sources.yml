@@ -1,0 +1,47 @@
+name: Daily Riot reference and patch checks
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/riot-sources.yml'
+      - 'ingest/riot_sources.py'
+      - 'scripts/refresh_riot_sources.py'
+      - 'tests/test_riot_sources.py'
+      - 'app/riot_source_tools.py'
+      - 'requirements-ingest.txt'
+  schedule:
+    - cron: '32 9 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: riot-source-refresh
+  cancel-in-progress: false
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: requirements-ingest.txt
+      - run: python -m pip install -r requirements-ingest.txt
+      - name: Test source validation offline
+        run: python -m unittest discover -s tests -p test_riot_sources.py
+      - name: Refresh and check official Riot sources
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          PGSSLMODE: require
+        run: python scripts/refresh_riot_sources.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: riot-source-report-${{ github.run_id }}-${{ github.run_attempt }}
+          path: data/raw/riot_sources_report.json
+          if-no-files-found: warn
+          retention-days: 14
