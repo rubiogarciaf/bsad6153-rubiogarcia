@@ -1,5 +1,7 @@
 # docs/
 
+Agent delivery: [completion report](agent_completion.md), [hosted operation and human review](hosted_agent.md), [runtime enforcement](agent_runtime.md), and [Riot source storage and checks](riot_sources.md).
+
 Your project's written evidence. Each file is described on its week's Canvas page.
 
 | Week | File |
