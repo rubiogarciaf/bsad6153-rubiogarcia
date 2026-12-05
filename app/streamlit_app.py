@@ -329,6 +329,8 @@ def assistant():  # Render the shared access boundary for Milestone 5 and Milest
         authorized = signed_in()
     if not authorized:  # Keep private history and model calls behind the server-side sign-in check.
         return  # Signed-out visitors receive no chat input or private conversation.
+    from app.agent_ui import agent_panel
+    agent_panel()  # Reuse the same authenticated boundary for runs and human reviews.
     st.markdown("""
         <style>
         .st-key-assistant_panel {
