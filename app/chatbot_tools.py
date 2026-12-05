@@ -159,7 +159,7 @@ def period_comparison(min_picks=30, rank_range="ALL", win_change_pp=3, pick_chan
     if rank_range not in {"ALL", "MASTER", "GRANDMASTER", "CHALLENGER"}:
         raise ValueError("Unknown rank range")
     end = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
-    middle, start = end - timedelta(days=14), end - timedelta(days=28)
+    middle, start = end - timedelta(days=7), end - timedelta(days=14)
     with reader() as conn:
         rows = conn.execute("""
             with observations as (
@@ -214,7 +214,7 @@ def period_comparison(min_picks=30, rank_range="ALL", win_change_pp=3, pick_chan
 
 
 _stats = next(t["function"] for t in EXTRA_TOOLS if t["function"]["name"] == "get_champion_statistics")
-_stats["description"] += " period_comparison compares latest 14 complete UTC days with preceding 14; returns scope and at most 19 candidates with IDs. Use get_balance_sources for official patch evidence."
+_stats["description"] += " period_comparison compares latest 7 complete UTC days with preceding 7; returns scope and at most 19 candidates with IDs. Use get_balance_sources for official patch evidence."
 _stats["parameters"]["properties"]["metric"]["enum"].append("period_comparison")
 _stats["parameters"]["properties"].update(
     rank_range={"type": "string", "enum": ["ALL", "MASTER", "GRANDMASTER", "CHALLENGER"]},

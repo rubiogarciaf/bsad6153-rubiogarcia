@@ -9,7 +9,7 @@ def agent_panel():
     if not st.session_state.get("signed_in", False):
         return
     with st.expander("Champion balance review agent"):
-        st.caption("NA · ranked solo queue · stored Riot API sample · complete UTC days. "
+        st.caption("NA · ranked solo queue · stored Riot API sample · latest 7 complete UTC days versus preceding 7 days. "
                    "Up to 8 model/tool calls, $1, 10 minutes. Approval records your decision only.")
         st.caption("Runs execute on GitHub Actions. Requests are checked every five minutes; GitHub may delay a scheduled start.")
         st.info("The agent reads stored official Riot patch notes and champion/item snapshots. "

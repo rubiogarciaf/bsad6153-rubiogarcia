@@ -6,7 +6,7 @@ from the database; see [source storage and daily checks](riot_sources.md).
 The app labels the trigger **Run agent**. Missing, stale or mismatched evidence
 still calls for investigation instead of an invented adjustment.
 
-- **The task:** Compare League of Legends champion performance over the latest 14 complete days against the preceding 14 days, investigate potential causes of significant changes, and propose champion-specific balance adjustments for human review.
+- **The task:** Compare League of Legends champion performance over the latest 7 complete UTC days against the preceding 7 days, investigate potential causes of significant changes, and propose champion-specific balance adjustments for human review.
 
 - **Trigger:** A **Generate balance proposals** button in the app.
 

@@ -14,6 +14,26 @@ from examples import tool_use_example as chatbot
 
 
 class StatisticsTests(unittest.TestCase):
+    def test_period_comparison_uses_same_rank_and_boundaries_without_duplicate_snapshots(self):
+        conn = MagicMock()
+        conn.execute.return_value.fetchall.side_effect = [[{"champion_id": 1}], []]
+
+        @contextmanager
+        def reader():
+            yield conn
+
+        with patch.object(tools, "reader", reader):
+            rows = tools.get_champion_statistics(metric="period_comparison", rank_range="MASTER", min_picks=50)
+        sql, params = conn.execute.call_args_list[0].args
+        self.assertIn("exists (", sql)
+        self.assertEqual(params["rank"], "MASTER")
+        self.assertEqual((params["end"] - params["start"]).days, 14)
+        self.assertEqual((params["middle"] - params["start"]).days, 7)
+        self.assertEqual((params["end"] - params["middle"]).days, 7)
+        self.assertEqual(params["end"].hour, 0)
+        self.assertIn("patch notes", rows[0]["caveat"])
+        self.assertEqual(rows[1]["champion_id"], 1)
+
     def test_best_picks_question_answers_from_actual_tool_results_without_model(self):
         row = dict(role="MIDDLE", champion="Ahri", picks=40, wins=24, win_pct="60.00",
                    patch="16.23", snapshot_at="2026-12-04T12:00:00+00:00")
